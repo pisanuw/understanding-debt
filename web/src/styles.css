@@ -168,7 +168,8 @@ fieldset.kinds:disabled label.mode { cursor: default; opacity: 0.65; }
 :is(.signin-card, #account) .hw-signin-hint { color: var(--ink-2); }
 :is(.signin-card, #account) .hw-signin-error { color: var(--critical); }
 :is(.signin-card, #account) .hw-signin-text { color: var(--accent); }
-:is(.signin-card, #account) .hw-signin-text:focus-visible { outline-color: var(--accent); }
+:is(.signin-card, #account) .hw-signin-text:focus-visible, :is(.signin-card, #account) .hw-signin-button:focus-visible { outline-color: var(--accent); }
+:is(.signin-card, #account) .hw-signin-code-input[aria-invalid='true'] { border-color: var(--critical); }
 :is(.signin-card, #account) .hw-signin-person { max-width: 100%; }
 :is(.signin-card, #account) .hw-signin-person .hw-signin-label { min-width: 0; }
 @media (max-width: 639.98px) {

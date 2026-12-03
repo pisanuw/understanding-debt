@@ -150,8 +150,9 @@ a self-checked advance quiz (no model call), see the debt fall with the "self-ch
 an own key in Settings and take a model-written quiz; then sign in and choose "Copy into my
 account" in the offer, and find the answers on the sample's "Your debt" tab.
 
-Signed in: sign in with Google, with the emailed 6-digit code, and once with the link in the
-same email (it waits for a "Finish signing in" click); open each sample; read a unit's
+Signed in: sign in with Google, with the emailed 6-digit code, and once with the link of a
+second email (it waits for a "Finish signing in" click; an email's code and link share one
+single-use sign-in, so whichever is used second says it has expired or was already used); open each sample; read a unit's
 walkthrough (the code comes from GitHub); take a two-question quiz on the HintWise key; see the
 debt fall; quiz one of mlflow's sub-units that name only directories (for example "Scorers and
 registry") and see "In the code" name files under its directory; switch to an own key and take one more; the next day, review a question missed the
