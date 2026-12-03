@@ -10,7 +10,7 @@ app"), the deployment in `docs/DEPLOY.md`.
 
 | path | what |
 |---|---|
-| `src/lib/` | the platform's modules, copied from the template unchanged but for the slug: `supabase.ts`, `auth.ts` (Google through Supabase, email through `sign-in-link`), `account.ts` ("Delete my account"), `llm.ts` (gateway or own key), `repository.ts`, `signin-styles.ts`, `google-g-light.svg`; their tests in `test/` |
+| `src/lib/` | the platform's modules, copied from the template unchanged but for the slug: `supabase.ts`, `auth.ts` (Google through Supabase, the emailed 6-digit code through `sign-in-link`), `account.ts` ("Delete my account"), `llm.ts` (gateway or own key), `repository.ts`, `signin-styles.ts`, `google-g-light.svg`; their tests in `test/` |
 | `src/core/` | pure TypeScript shared by the page and the functions: the samples' index (`samples.ts`), the advance quizzes and which one to ask (`advance.ts`; the prompt they were written with is `prompts.ts`'s, checked against the Python port on `test/fixtures/advance-prompt-parity.json`, which `tests/test_advance.py` writes), the ladder and scoring ported from `udebt/ladder.py` and `udebt/scoring.py` (checked against `test/fixtures/parity.json`, which `tests/test_hosted_parity.py` writes), the spaced review queue ported from `udebt/review.py` (`review.ts`, checked against `test/fixtures/review-parity.json`, which `tests/test_hosted_review_parity.py` writes), the quiz flow, the hosted prompts (their rules come from `udebt/prompts.py` through `prompt-parts.json`), excerpts by reference, request validation and the one-call writing and grading (`assemble.ts`), the tree fallback's rule for a unit that names only directories (`topfiles.ts`, checked against `test/fixtures/topfiles-parity.json`, which `tests/test_hosted_topfiles_parity.py` writes from `udebt/topfiles.py`) |
 | `src/data/` | the store: `SupabaseStore` (schema `app_udebt`, the person's token), `MemoryStore` (fixture rows, for tests and the preview) and `LocalStore` (`local.ts`: a visitor who is not signed in, the samples from the site's static JSON or the preview's fixture, answers in localStorage per sample, every access wrapped, memory when blocked; the copy offer's pending and decided answers) |
 | `src/model/` | the quiz client in the person's mode (`GatewayClient` through `/api`, `byok.ts` with their own key, loaded on demand), the worker client, the mode and key preferences and the quiz kind (`prefs.ts`: `DEFAULT_QUIZ_KIND`, the kind a person with both gets first, `'advance'`; the choice per browser, memory when storage is blocked), the page's memory of directory listings for the tree fallback (`tree.ts`, per analysis and directory, this session only) |
@@ -47,7 +47,9 @@ leaves the machine.
 
 ## Rules kept from the platform
 
-- Sign-in only through the template's modules; "Delete my account" under Sign out (Settings).
+- Sign-in only through the template's modules, mounted in udebt's cards (`src/styles.css` lays the
+  template's top-bar controls out in a card); "Delete my account" in the panel of the signed-in
+  address (Settings, Account).
   The header offers "Sign in" on every page to a visitor who is not signed in.
 - Anonymous visitors get no grants in app schemas and no gateway: they use the samples' static
   files, their own key at most, and their browser's storage.

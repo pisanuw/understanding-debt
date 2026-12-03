@@ -31,9 +31,9 @@ for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/');
-      await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
       await shot(page, 'signin', width, scheme);
-      await page.getByRole('button', { name: 'Continue with Google' }).click();
+      await page.getByRole('button', { name: 'Sign in with Google' }).click();
       await expect(page.getByRole('heading', { name: 'Repositories' })).toBeVisible();
       await shot(page, 'repos', width, scheme);
       await page.locator('a.repo-card', { hasText: 'digitalme' }).click();
@@ -86,7 +86,7 @@ for (const width of [1280, 390]) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.clock.setFixedTime(new Date('2026-11-15T10:00:00Z'));
       await page.goto('/');
-      await page.getByRole('button', { name: 'Continue with Google' }).click();
+      await page.getByRole('button', { name: 'Sign in with Google' }).click();
       await page.goto('/#/settings');
       await page.getByLabel(/The HintWise key/).check();
       await page.goto('/#/r/1/quiz');
@@ -134,7 +134,7 @@ for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/');
-      await page.getByRole('button', { name: 'Continue with Google' }).click();
+      await page.getByRole('button', { name: 'Sign in with Google' }).click();
       await page.goto('/#/settings');
       await page.getByLabel(/The HintWise key/).check();
       await page.goto('/#/r/1/quiz');
@@ -186,7 +186,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByRole('heading', { name: 'What udebt stores' })).toBeVisible();
       await shot(page, 'anon-settings', width, scheme);
       await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: 'Sign in' }).click();
-      await page.getByRole('button', { name: 'Continue with Google' }).click();
+      await page.getByRole('button', { name: 'Sign in with Google' }).click();
       await expect(page.getByTestId('offer')).toBeVisible();
       await shot(page, 'anon-offer', width, scheme);
       await page.evaluate(() => {
@@ -204,7 +204,7 @@ for (const width of [1280, 390]) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.clock.setFixedTime(new Date('2026-11-15T10:00:00Z'));
       await page.goto('/');
-      await page.getByRole('button', { name: 'Continue with Google' }).click();
+      await page.getByRole('button', { name: 'Sign in with Google' }).click();
       await page.goto('/#/settings');
       await page.getByLabel(/The HintWise key/).check();
       await page.goto('/#/r/1/quiz');

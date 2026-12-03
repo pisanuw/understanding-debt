@@ -154,20 +154,47 @@ describe('signing in', () => {
     await start(false);
     expect(byText('h1', 'Understand the code an AI wrote')).toBeTruthy();
     expect($('.preview-banner')).toBeTruthy();
-    await click('button', 'Continue with Google');
+    await click('button', 'Sign in with Google');
     await tick();
     expect(byText('h1', 'Repositories')).toBeTruthy();
     expect($('a.repo-card')?.textContent).toContain('100.0');
     expect(document.title).toBe('Repositories · udebt');
   });
 
-  it('signs in with an emailed link too (the preview sends none)', async () => {
+  it('signs in with an emailed code too (the preview sends none; any 6 digits sign in)', async () => {
     await start(false);
-    const input = $<HTMLInputElement>('input[type=email]') as HTMLInputElement;
+    const toggle = byText('button', 'Email code') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await click('button', 'Email code');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const input = $<HTMLInputElement>('.signin-card input[type=email]') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
     input.value = 'me@example.com';
-    $('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    $('.signin-card form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+    // The code step: what was sent, the box, and its two ways out.
+    expect($('.signin-card .hw-signin-status')?.textContent).toMatch(/We sent a 6-digit code to me@example\.com/);
+    const code = $<HTMLInputElement>('.signin-card input.hw-signin-code-input') as HTMLInputElement;
+    expect(code.getAttribute('autocomplete')).toBe('one-time-code');
+    expect(document.activeElement).toBe(code);
+    expect(byText('button', 'Send a new code')).toBeTruthy();
+    expect(byText('button', 'Use a different email address')).toBeTruthy();
+    expect(local.getItem('hintwise.signInCodeAt')).toMatch(/^\d+$/);
+    code.value = '12 34';
+    $('.hw-signin-code-form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+    expect($('.hw-signin-error')?.textContent).toBe('A sign-in code is 6 digits. Check the email and type the code again.');
+    expect(code.getAttribute('aria-invalid')).toBe('true');
+    code.value = '';
+    $('.hw-signin-code-form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+    expect($('.hw-signin-error')?.textContent).toBe('Enter the 6-digit code from the email.');
+    code.value = '123 456';
+    $('.hw-signin-code-form')?.dispatchEvent(new Event('submit', { cancelable: true }));
     await tick();
     expect(byText('h1', 'Repositories')).toBeTruthy();
+    expect(app.user?.email).toBe('preview@example.com');
+    expect(local.getItem('hintwise.signInCodeAt')).toBeNull();
   });
 });
 
@@ -518,6 +545,13 @@ describe('settings and adding a repository', () => {
     await click('button', 'Forget the key');
     expect(local.getItem('hintwise.anthropicKey')).toBeNull();
     expect(byText('h2', 'What udebt stores')).toBeTruthy();
+    // The account card: the person, whose panel holds "Delete my account", and Sign out.
+    const person = $('#account .hw-signin-person') as HTMLButtonElement;
+    expect(person.textContent).toBe('PSigned in as preview@example.com');
+    expect(byText('#account button', 'Sign out')).toBeTruthy();
+    expect(($('#account .hw-signin-panel') as HTMLElement).hidden).toBe(true);
+    person.click();
+    expect(($('#account .hw-signin-panel') as HTMLElement).hidden).toBe(false);
     await click('summary', 'Delete my account');
     const confirm = $<HTMLInputElement>('.hw-account-delete input') as HTMLInputElement;
     confirm.value = 'DELETE';

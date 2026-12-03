@@ -312,7 +312,7 @@ describe('without signing in', () => {
     expect(byText('p', /Four public repositories are ready/)).toBeTruthy();
     expect(document.querySelectorAll('.who a')).toHaveLength(0);
     expect(app.quiz()).toBeNull();
-    await click('button', 'Continue with Google', 20);
+    await click('button', 'Sign in with Google', 20);
     await go('#/settings');
     expect($('button')?.textContent).not.toBe('Delete the answers kept in this browser');
     expect(byText('button', 'Delete the answers kept in this browser')).toBeUndefined();
@@ -340,7 +340,7 @@ describe('without signing in', () => {
 describe('signing in with answers kept in this browser', () => {
   async function signIn(): Promise<void> {
     await go('#/signin');
-    await click('button', 'Continue with Google', 20);
+    await click('button', 'Sign in with Google', 20);
     await tick(20);
     await app.render();
     await tick(20);

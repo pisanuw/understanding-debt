@@ -796,8 +796,8 @@ the example (every 2 units of mass, since its history spans two days).
 ## Hosted app: udebt.hintwise.org (Phase 4b)
 
 udebt as a web app on the HintWise platform, for a developer who has to understand a codebase
-they did not write (or that an AI wrote for them): sign in with Google or an email link (one
-HintWise account), pick a repository, read its architecture (the units and sub-units, each
+they did not write (or that an AI wrote for them): sign in with Google or a 6-digit code by
+email (one HintWise account), pick a repository, read its architecture (the units and sub-units, each
 unit's decision, the alternatives and why, the commits that shaped it, an orientation, the
 tour, walkthroughs that trace one request through the code), and climb the quiz ladder until
 your understanding debt falls. Four public repositories are ready to start with
@@ -919,7 +919,7 @@ each model call on your account and when you first and last used the app. Your o
 key stays in your browser and goes only to api.anthropic.com, except that an analysis you start
 sends it once to udebt's analysis service, which uses it for that job and keeps nothing.
 
-**Deleting your account.** Settings, Account, "Delete my account" (sign in again first if your
+**Deleting your account.** Settings, Account, your address, "Delete my account" (sign in again first if your
 sign-in is older than 15 minutes, then type DELETE). It deletes your records, sessions,
 repository list and jobs here and your data in every other HintWise app. Analyses you started
 stay, without your name, because other people use them.

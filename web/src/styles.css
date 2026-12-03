@@ -157,8 +157,27 @@ fieldset.kinds:disabled label.mode { cursor: default; opacity: 0.65; }
 .spin::after { content: ' ...'; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
-/* The sign-in panel's own block sets its layout; widen it a little inside the card. */
-.signin-card .hw-signin, #account .hw-signin { max-width: none; }
+/* The HintWise sign-in (lib/auth.ts, mountSignIn) in udebt's cards: the home page's and the sign-in
+   page's, and Settings' account. The template draws it for a top bar, with a panel that drops down
+   under its buttons. In a card the buttons start at the left and keep their labels on a phone, and
+   the panel (the email form, then the box for the emailed code; signed in, "Delete my account")
+   opens in place under them, in the card's colours. */
+/* Settings mounts the sign-in on #account itself, so it is #account.hw-signin; the cards mount it on a child. */
+.signin-card .hw-signin, #account.hw-signin { flex-wrap: wrap; justify-content: flex-start; margin-left: 0; }
+:is(.signin-card, #account) .hw-signin-panel { position: static; flex: 1 1 100%; width: auto; max-width: 26rem; padding: 4px 0 0; background: none; color: inherit; border: 0; box-shadow: none; }
+:is(.signin-card, #account) .hw-signin-hint { color: var(--ink-2); }
+:is(.signin-card, #account) .hw-signin-error { color: var(--critical); }
+:is(.signin-card, #account) .hw-signin-text { color: var(--accent); }
+:is(.signin-card, #account) .hw-signin-text:focus-visible { outline-color: var(--accent); }
+:is(.signin-card, #account) .hw-signin-person { max-width: 100%; }
+:is(.signin-card, #account) .hw-signin-person .hw-signin-label { min-width: 0; }
+@media (max-width: 639.98px) {
+  :is(.signin-card, #account) .hw-signin-icon { width: auto; padding: 0 12px; }
+  :is(.signin-card, #account) .hw-signin-icon .hw-signin-label { position: static; width: auto; height: auto; margin: 0; clip: auto; }
+  :is(.signin-card, #account) .hw-signin-icon .hw-signin-google-logo { margin-right: 10px; }
+  :is(.signin-card, #account) .hw-signin-icon .hw-signin-glyph { margin-right: 6px; }
+  :is(.signin-card, #account) .hw-signin-icon .hw-signin-avatar { margin-right: 8px; }
+}
 .hw-account-delete { margin-top: 4px; }
 .hw-signin-status:empty { display: none; }
 .hw-account-delete form { margin-top: 6px; }

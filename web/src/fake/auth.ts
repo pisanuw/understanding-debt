@@ -1,8 +1,9 @@
 /**
  * The preview's sign-in: a fake of the part of supabase-js the sign-in panel (lib/auth.ts)
  * uses, so `npm run dev`, `vite preview` and the Playwright walkthrough run the real panel
- * without Supabase. "Continue with Google" and an emailed link both sign in
- * preview@example.com at once; the state lives in sessionStorage so a reload keeps it.
+ * without Supabase. "Sign in with Google" signs in preview@example.com at once; "Email code"
+ * sends nothing, and any 6-digit code typed in its box signs in the same person (ui/boot.ts,
+ * previewDeps). The state lives in sessionStorage so a reload keeps it.
  */
 import type { Session, User } from '@supabase/supabase-js';
 import { PREVIEW_TOKEN } from '../core/preview';

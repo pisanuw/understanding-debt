@@ -76,7 +76,7 @@ export function settingsScreen(app: App): HTMLElement {
         h('li', null, 'For each answer: the unit, the ladder level, the question, the verdict, your confidence and whether the answer was shown. Never the text of your answer, and not the grader’s feedback. Answers you checked yourself against a reference answer are marked self-checked.'),
         h('li', null, 'The repositories you added, your quiz sessions (the questions asked) and the analyses you asked for.'),
         h('li', null, 'Analyses of public repositories (units, decisions, file and line references, never code) are shared with every signed-in person, as is the fact that a repository is in udebt.'),
-        h('li', null, 'Where: HintWise’s database (Supabase, US East). The HintWise gateway records the cost of each model call. "Delete my account" above removes your records, sessions and repositories in udebt and every other HintWise app.'),
+        h('li', null, 'Where: HintWise’s database (Supabase, US East). The HintWise gateway records the cost of each model call. "Delete my account" (choose your address under Account, above) removes your records, sessions and repositories in udebt and every other HintWise app.'),
         h('li', null, VISITS),
       );
   const local = app.deps.anon;
