@@ -7,7 +7,8 @@
  *
  * Optional data-mask="/t/ /join/": the path segment right after each listed
  * prefix is always sent as ":id", for share codes, invites and access keys
- * too short or too plain for the id rule below to recognise.
+ * too short or too plain for the id rule below to recognise. A prefix matches
+ * in any letter case, the longest first, and "/t" is read as "/t/".
  *
  * Sends, with navigator.sendBeacon to the platform's app-events function:
  *   pageview  on load and on every in-app path change (history API), with the
@@ -19,7 +20,11 @@
  *   and whatever the app sends with window.hintwise.track(name, props).
  * Only the pathname is sent, never the query or the hash (links can carry
  * sign-in tokens), and a path segment that looks like an id or a token (a
- * share code, an invite, an email address) is sent as ":id". An error message
+ * share code, an invite, an email address) is sent as ":id". The path is
+ * made canonical first, for every app, so that a hand-made link cannot slip
+ * a code past a mask: runs of "/" become one, escapes of unreserved
+ * characters are decoded (%61 is a), and everything from the segment holding
+ * an encoded slash or backslash (%2F, %5C) is sent as ":id". An error message
  * has quoted text, email addresses and long numbers taken out, since browsers
  * quote the input in some errors. No cookie, no localStorage, no id kept in the browser: the
  * server counts a visitor with a hash that changes every day. Nothing is sent
@@ -32,9 +37,30 @@
   var app = script && script.getAttribute('data-app');
   var endpoint = (script && script.getAttribute('data-endpoint')) || 'https://auth.hintwise.org/functions/v1/app-events';
   if (!app || (window.hintwise && window.hintwise.track)) return;
-  var masks = ((script && script.getAttribute('data-mask')) || '').split(/\s+/).filter(function (m) {
-    return /^\/[^\s]*\/$/.test(m);
-  });
+  // The path as a server may read it (see above). A malformed escape such as
+  // %zz is left as it is. Kept in step with canonPath in events.ts.
+  function canon(p) {
+    p = p.replace(/%([0-9a-f]{2})/gi, function (e, h) {
+      var c = String.fromCharCode(parseInt(h, 16));
+      return /[\w.~-]/.test(c) ? c : e;
+    });
+    var cut = p.search(/%(2f|5c)/i);
+    if (cut >= 0) p = p.slice(0, p.lastIndexOf('/', cut) + 1) + ':id';
+    return p.replace(/\/+/g, '/');
+  }
+  // Each prefix made canonical like the path, starting with "/" and ending
+  // with one ("/t" is "/t/"), the longest first so a nested prefix wins.
+  var masks = ((script && script.getAttribute('data-mask')) || '')
+    .split(/\s+/)
+    .map(function (m) {
+      return canon(m).replace(/([^/])$/, '$1/');
+    })
+    .filter(function (m) {
+      return /^\/[^/]/.test(m);
+    })
+    .sort(function (a, b) {
+      return b.length - a.length;
+    });
 
   var nav = navigator;
   var off = nav.globalPrivacyControl === true || nav.doNotTrack === '1' || window.doNotTrack === '1' || nav.webdriver === true;
@@ -43,19 +69,23 @@
   var timer = null;
   // A segment that looks like an id or a secret, not a page name. Kept in step
   // with idLike in events.ts, which applies the same rule again on the server.
+  // Escapes of non-ASCII bytes (an accented letter) are not counted.
   function idLike(seg) {
-    if (seg.indexOf('@') >= 0) return true;
+    if (seg.indexOf('@') >= 0 || seg.indexOf('%40') >= 0) return true;
     if (/^\d{6,}$/.test(seg) || /^[0-9a-f]{16,}$/i.test(seg)) return true;
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) return true;
-    return seg.split(/[-_.~]/).some(function (part) {
-      if (part.length < 8 || !/[a-z]/i.test(part) || (part.match(/\d/g) || []).length < 2) return false;
-      return (part.match(/[a-z](?=\d)|\d(?=[a-z])/gi) || []).length >= 3;
-    });
+    return seg
+      .replace(/%[89a-f][0-9a-f]/gi, '')
+      .split(/[-_.~]/)
+      .some(function (part) {
+        if (part.length < 8 || !/[a-z]/i.test(part) || (part.match(/\d/g) || []).length < 2) return false;
+        return (part.match(/[a-z](?=\d)|\d(?=[a-z])/gi) || []).length >= 3;
+      });
   }
   function here() {
-    var p = location.pathname;
+    var p = canon(location.pathname);
     for (var i = 0; i < masks.length; i++) {
-      if (p.indexOf(masks[i]) === 0) {
+      if (p.slice(0, masks[i].length).toLowerCase() === masks[i].toLowerCase()) {
         p = masks[i] + p.slice(masks[i].length).replace(/^[^/]+/, ':id');
         break;
       }
