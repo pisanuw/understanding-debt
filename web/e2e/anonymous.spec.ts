@@ -100,7 +100,7 @@ test('without signing in: a sample, a self-checked quiz, a review; then the copy
 
   // Sign in: the offer, once; copied, the answers are in the account with their provenance.
   await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: 'Sign in' }).click();
-  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await expect(page.getByRole('heading', { name: 'Repositories' })).toBeVisible();
   const offer = page.getByTestId('offer');
   await expect(offer).toContainText('This browser keeps 3 answers you gave without an account (3 on digitalme)');

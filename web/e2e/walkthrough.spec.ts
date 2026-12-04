@@ -25,7 +25,7 @@ test('sign in, read the specs, take a level-1 quiz, see the debt fall', async ({
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Understand the code an AI wrote' })).toBeVisible();
   expect(await page.locator('site-footer[data-site-footer]').count()).toBe(1);
-  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
 
   await expect(page.getByRole('heading', { name: 'Repositories' })).toBeVisible();
   const card = page.locator('a.repo-card', { hasText: 'digitalme' });
@@ -123,6 +123,7 @@ test('sign in, read the specs, take a level-1 quiz, see the debt fall', async ({
   }
 
   await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Signed in as preview@example.com' }).click();
   await page.getByText('Delete my account', { exact: true }).first().click();
   await page.getByLabel('Type DELETE to confirm').fill('DELETE');
   await page.getByRole('button', { name: 'Delete my account' }).click();
@@ -132,7 +133,7 @@ test('sign in, read the specs, take a level-1 quiz, see the debt fall', async ({
 
 test('"I don\'t know" at level 1 shows the answer with no call and records a known unknown', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.goto('/#/settings');
   await page.getByLabel(/The HintWise key/).check();
   await page.goto('/#/r/1/quiz');
@@ -150,7 +151,7 @@ test('a missed question comes back in Review the next day, and a correct answer 
   const csp = watchCsp(page);
   await page.clock.setFixedTime(new Date('2026-11-15T10:00:00Z'));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.goto('/#/settings');
   await page.getByLabel(/The HintWise key/).check();
   await page.goto('/#/r/1/review');
@@ -227,7 +228,7 @@ test('a quiz on a unit that names only directories gets code from the top files 
     if (new URL(r.url()).pathname === '/api/tree') trees.push(r.url());
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.goto('/#/settings');
   await page.getByLabel(/The HintWise key/).check();
   for (const sitting of [1, 2]) {

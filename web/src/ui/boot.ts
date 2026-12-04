@@ -7,7 +7,7 @@
  * /__udebt/fixture.json (and its samples' advance quizzes at /__udebt/quizzes.json), the fake
  * sign-in, and the functions with their fakes.
  */
-import { currentToken, type AuthClient, type SignInOptions } from '../lib/auth';
+import { CODE_MESSAGES, currentToken, normalizeSignInCode, type AuthClient, type SignInOptions } from '../lib/auth';
 import { getMode, type LlmMode } from '../model/prefs';
 import { getSupabase, hasSupabase } from '../lib/supabase';
 import { AdvanceQuizzes, FixtureSamples, LocalStore, StaticSamples, type SampleSource } from '../data/local';
@@ -46,10 +46,15 @@ export function previewDeps(fixture: Fixture, opts: { doFetch?: typeof fetch; se
     client,
     profileClient: false,
     completeFromUrl: false,
-    sendLink: async () => {
-      await fake.auth.signInWithOAuth();
-      return { status: 'sent' };
+    // "Email code" sends nothing in the preview; any 6-digit code then signs in.
+    sendLink: async () => ({ status: 'sent', withCode: true }),
+    verifyCode: async (_email, code) => {
+      if (!normalizeSignInCode(code)) return { status: 'invalid', message: code.trim() ? CODE_MESSAGES.invalid : CODE_MESSAGES.required };
+      await fake.auth.verifyOtp();
+      return { status: 'signed-in' };
     },
+    // The note that a code is waiting lives with the app's other settings (none: kept nowhere).
+    storage: opts.local ?? null,
     deleteOptions: { env: PREVIEW_ENV, fetch: previewDeleteFetch },
   };
   const gateway = new GatewayClient(clientDeps);

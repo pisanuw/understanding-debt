@@ -23,6 +23,7 @@ import { setByokKey, setMode } from '../src/model/prefs';
 import { App, parseRoute } from '../src/ui/app';
 import { previewDeps } from '../src/ui/boot';
 import { selfCheckFlow } from '../src/ui/screens/quiz';
+import { SIGN_IN_NOTES } from '../src/ui/screens/settings';
 import { StaticSamples } from '../src/data/local';
 
 const env: FnEnv = { supabaseUrl: null, anonKey: null, fakes: true, fakeRepos: {} };
@@ -259,6 +260,7 @@ describe('without signing in', () => {
     expect(byText('p', /Not signed in: until you sign in or choose your own key/)).toBeTruthy();
     expect(byText('h2', 'Sign in')).toBeTruthy();
     expect(byText('li', /stay in this browser/)).toBeTruthy();
+    expect(byText('li', SIGN_IN_NOTES)).toBeTruthy();
     await sitting();
     await go('#/settings');
     await click('button', 'Delete the answers kept in this browser');
@@ -312,7 +314,7 @@ describe('without signing in', () => {
     expect(byText('p', /Four public repositories are ready/)).toBeTruthy();
     expect(document.querySelectorAll('.who a')).toHaveLength(0);
     expect(app.quiz()).toBeNull();
-    await click('button', 'Continue with Google', 20);
+    await click('button', 'Sign in with Google', 20);
     await go('#/settings');
     expect($('button')?.textContent).not.toBe('Delete the answers kept in this browser');
     expect(byText('button', 'Delete the answers kept in this browser')).toBeUndefined();
@@ -340,7 +342,7 @@ describe('without signing in', () => {
 describe('signing in with answers kept in this browser', () => {
   async function signIn(): Promise<void> {
     await go('#/signin');
-    await click('button', 'Continue with Google', 20);
+    await click('button', 'Sign in with Google', 20);
     await tick(20);
     await app.render();
     await tick(20);

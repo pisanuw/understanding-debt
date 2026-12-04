@@ -31,7 +31,7 @@
   for = "/*"
   [headers.values]
     # web/dev/csp.ts builds this; web/test/csp.test.ts fails when the two differ.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'sha256-IVEm3o4yepNveaZ4xos/Qn9wn343DWKmcwFclbDzlkQ=' 'sha256-4VDViIffTKl8oDDJg58VHCVBOHSQm7GPM7eZ1fAKuzc='; style-src-attr 'unsafe-hashes' 'sha256-QIjW/+aUzfg58HcITJNHkkCTGmLovNUIQbL+Zq2TsIE=' 'sha256-2LBff+ZJlJxkM8SFdDjtw2nmc28qZvirrWOZ1lfthg8='; img-src 'self' data:; font-src 'self'; connect-src 'self' https://auth.hintwise.org https://api.anthropic.com https://udebt-api.hintwise.org; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'sha256-riDx+e8PuqEqVZnqIQJuEdyilsR6UvNLZlmo1dcUBUQ=' 'sha256-4VDViIffTKl8oDDJg58VHCVBOHSQm7GPM7eZ1fAKuzc='; style-src-attr 'unsafe-hashes' 'sha256-QIjW/+aUzfg58HcITJNHkkCTGmLovNUIQbL+Zq2TsIE=' 'sha256-2LBff+ZJlJxkM8SFdDjtw2nmc28qZvirrWOZ1lfthg8='; img-src 'self' data:; font-src 'self'; connect-src 'self' https://auth.hintwise.org https://api.anthropic.com https://udebt-api.hintwise.org; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
