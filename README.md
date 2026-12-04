@@ -902,6 +902,13 @@ HintWise's database (Supabase, US East), schema `app_udebt`:
   decisions, file and line references, the tour; no code, no commit emails), with the id of
   whoever added or analysed one.
 
+Email sign-in keeps two notes in your browser's local storage: `hintwise.browserId`, a random id
+sent each time you ask for a sign-in email or type a code, so the sign-in service can limit how
+often one browser asks and accept a code only in the browser that asked for it, and
+`hintwise.signInCodeAt`, only the time you last asked for a code (never your address or the
+code), so that for 10 minutes the sign-in panel can take you back to the code box when you come
+back to the page.
+
 **Code for every question.** Questions are written from code excerpts at the analysis's commit:
 a unit's walkthrough steps, else the top of the files its orientation and paths name. A unit that
 names only directories (12 of mlflow's 30 units, one each on the other two samples) is written

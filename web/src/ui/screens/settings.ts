@@ -4,7 +4,7 @@
  * Not signed in, the HintWise key is not offered (the gateway is for signed-in people), the
  * account panel is the sign-in panel, and the answers kept in this browser can be deleted.
  */
-import { mountSignIn } from '../../lib/auth';
+import { BROWSER_ID_KEY, CODE_ASKED_KEY, mountSignIn, SIGN_IN_CODE_MINUTES } from '../../lib/auth';
 import { getByokKey, getMode, setByokKey, setMode, type LlmMode } from '../../model/prefs';
 import type { App } from '../app';
 import { button, h, toast } from '../dom';
@@ -15,6 +15,9 @@ import { button, h, toast } from '../dom';
  */
 export const VISITS =
   'Visits are counted for HintWise’s own analytics, with no cookie and nothing kept in this browser: the page’s path (never what follows the #, so never a repository or a unit), which screen and tab you open, the site you came from (its name only), how long the page was open, the site of a link you follow out, and the first three script error messages on each page you view. Apart from what an error message may contain, never what you type. Each error message is cut to 100 characters, and the script removes the quoted text, email addresses and long numbers it can detect, but a message can still contain words a browser quotes from what you typed. HintWise’s server also keeps the kind of device (phone, tablet or computer), worked out from the browser’s user agent. It counts a visitor with a code made from the IP address, the browser’s user agent and a random value; the IP address and user agent are not stored. The random value changes each UTC day and serves every HintWise app; it is deleted at the first visit any HintWise app counts on a later UTC day, so visits on different UTC days cannot be linked. Nothing is sent when your browser asks not to be tracked (Global Privacy Control or Do Not Track).';
+
+/** What the platform template's email sign-in keeps in localStorage (lib/auth.ts), named by its keys. */
+export const SIGN_IN_NOTES = `Email sign-in keeps two notes in this browser’s local storage: ${BROWSER_ID_KEY}, a random id sent each time you ask for a sign-in email or type a code, so the sign-in service can limit how often one browser asks and accept a code only in the browser that asked for it, and ${CODE_ASKED_KEY}, only the time you last asked for a code (never your address or the code), so that for ${SIGN_IN_CODE_MINUTES} minutes the sign-in panel can take you back to the code box when you come back to the page.`;
 
 export function settingsScreen(app: App): HTMLElement {
   const storage = app.deps.storage;
@@ -68,6 +71,7 @@ export function settingsScreen(app: App): HTMLElement {
         h('li', null, 'Answers you checked yourself against a reference answer are marked self-checked, and the debt says so.'),
         h('li', null, 'When you sign in, udebt asks once whether to copy these answers into your account, keep them separate, or discard them.'),
         h('li', null, 'The samples’ analyses and questions are files of this site; their code is read from GitHub at the pinned commit through udebt’s functions, which keep nothing.'),
+        h('li', null, SIGN_IN_NOTES),
         h('li', null, VISITS),
       )
     : h(
@@ -77,6 +81,7 @@ export function settingsScreen(app: App): HTMLElement {
         h('li', null, 'The repositories you added, your quiz sessions (the questions asked) and the analyses you asked for.'),
         h('li', null, 'Analyses of public repositories (units, decisions, file and line references, never code) are shared with every signed-in person, as is the fact that a repository is in udebt.'),
         h('li', null, 'Where: HintWise’s database (Supabase, US East). The HintWise gateway records the cost of each model call. "Delete my account" (choose your address under Account, above) removes your records, sessions and repositories in udebt and every other HintWise app.'),
+        h('li', null, SIGN_IN_NOTES),
         h('li', null, VISITS),
       );
   const local = app.deps.anon;
