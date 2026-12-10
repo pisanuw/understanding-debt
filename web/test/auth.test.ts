@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Session, User } from '@supabase/supabase-js';
+import { AuthApiError, AuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js';
 import asset from '../src/lib/google-g-light.svg?raw';
 import { DELETED_MESSAGE, SIGN_IN_AGAIN } from '../src/lib/account';
 import { ensureSignInStyles, SIGN_IN_CSS as css, SIGN_IN_STYLE_ID } from '../src/lib/signin-styles';
@@ -26,6 +26,8 @@ import {
   defaultRedirect,
   ensureProfile,
   EXPIRED_LINK,
+  isUnreachable,
+  UNREACHABLE,
   formatRetryAt,
   ENVELOPE_SVG,
   GOOGLE_BUTTON_TEXT,
@@ -201,6 +203,11 @@ describe('sendMagicLink', () => {
     expect(await sendMagicLink('a@b.org', 'https://x/', { env: {} })).toEqual({ status: 'error', message: 'Email sign-in is not set up for this app.' });
     expect(await sendMagicLink('a@b.org', 'https://x/')).toMatchObject({ status: 'error' }); // no env in tests
   });
+  it('runs with the Supabase env blanked by vitest.config.ts, whatever the shell or a local .env holds', () => {
+    // Without that line, a VITE_SUPABASE_* in the environment sends the defaults to the real service.
+    expect(import.meta.env.VITE_SUPABASE_URL).toBe('');
+    expect(import.meta.env.VITE_SUPABASE_ANON_KEY).toBe('');
+  });
   it('builds the function URL from the env', () => {
     expect(signInLinkUrl(ENV)).toBe('https://auth.hintwise.org/functions/v1/sign-in-link');
     expect(signInLinkUrl({})).toBeNull();
@@ -294,13 +301,25 @@ describe('verifySignInCode', () => {
     expect(await verifySignInCode('a@b.org', '12345', { fetch: f as unknown as typeof fetch, env: ENV })).toEqual({ status: 'invalid', message: CODE_MESSAGES.invalid });
     expect(f).not.toHaveBeenCalled();
   });
+  it('tells a lost connection to Auth after a right code from a refusal: the code is used up, the link still works', async () => {
+    const { client, auth } = fakeAuth();
+    const ok = (async () => json(200, { status: 'verified', tokenHash: 'th' })) as unknown as typeof fetch;
+    const run = () => verifySignInCode('a@b.org', '123456', { fetch: ok, env: ENV, storage: null, client });
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+    expect(await run()).toEqual({ status: 'error', message: CODE_MESSAGES.unreachable });
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthRetryableFetchError('Service Unavailable', 503) });
+    expect(await run()).toEqual({ status: 'error', message: CODE_MESSAGES.unreachable });
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthApiError('Token has expired or is invalid', 403, 'otp_expired') });
+    expect(await run()).toEqual({ status: 'spent' }); // a refusal keeps its own words
+    expect(codeMessage({ status: 'error', message: CODE_MESSAGES.unreachable })).toBe('Could not reach the sign-in service to finish signing in. Check your connection, then use the link in the email or send a new code.');
+  });
   it('reports a network failure, a failing Auth call and a missing configuration without throwing', async () => {
     const offline = await verifySignInCode('a@b.org', '123456', { fetch: (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch, env: ENV, storage: null });
     expect(offline).toMatchObject({ status: 'error', message: expect.stringContaining('Could not reach') });
     const { client, auth } = fakeAuth();
     auth.verifyOtp.mockRejectedValueOnce(new Error('offline'));
     const ok = (async () => json(200, { status: 'verified', tokenHash: 'th' })) as unknown as typeof fetch;
-    expect(await verifySignInCode('a@b.org', '123456', { fetch: ok, env: ENV, storage: null, client })).toMatchObject({ status: 'error' });
+    expect(await verifySignInCode('a@b.org', '123456', { fetch: ok, env: ENV, storage: null, client })).toEqual({ status: 'error', message: CODE_MESSAGES.unreachable });
     // Without a client, the app's own: here it cannot be made (no env in tests), and that is reported too.
     expect(await verifySignInCode('a@b.org', '123456', { fetch: ok, env: ENV, storage: null })).toMatchObject({ status: 'error' });
     expect(await verifySignInCode('a@b.org', '123456', { env: {} })).toEqual({ status: 'error', message: 'Email sign-in is not set up for this app.' });
@@ -354,6 +373,27 @@ describe('completeSignInFromUrl', () => {
     expect(r).toMatchObject({ status: 'finish', hint: '' });
     if (r.status !== 'finish') throw new Error('expected finish');
     expect(await r.accept()).toEqual({ status: 'error', message: EXPIRED_LINK });
+  });
+  it('tells a lost connection from a spent link, and lets the link be tried again', async () => {
+    const { client, auth } = fakeAuth();
+    const r = await completeSignInFromUrl(client, win('https://x.hintwise.org/?token_hash=a&type=email'));
+    if (r.status !== 'finish') throw new Error('expected finish');
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+    expect(await r.accept()).toEqual({ status: 'error', message: UNREACHABLE, retryable: true });
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthRetryableFetchError('Bad Gateway', 502) });
+    expect(await r.accept()).toEqual({ status: 'error', message: UNREACHABLE, retryable: true });
+    auth.verifyOtp.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await r.accept()).toEqual({ status: 'error', message: UNREACHABLE, retryable: true });
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthApiError('Token has expired or is invalid', 403, 'otp_expired') });
+    expect(await r.accept()).toEqual({ status: 'error', message: EXPIRED_LINK });
+    expect(await r.accept()).toEqual({ status: 'signed-in' });
+    expect(auth.verifyOtp).toHaveBeenCalledTimes(5);
+    expect(UNREACHABLE).toBe('Could not reach the sign-in service. Check your connection and try again.');
+  });
+  it('counts only supabase-js\'s retryable fetch error as not reached', () => {
+    expect(isUnreachable(new AuthRetryableFetchError('Failed to fetch', 0))).toBe(true);
+    expect(isUnreachable({ name: 'AuthRetryableFetchError', message: 'x', status: 503 })).toBe(true);
+    for (const e of [new AuthApiError('Token has expired or is invalid', 403, 'otp_expired'), { message: 'expired' }, null, undefined, 'AuthRetryableFetchError']) expect(isUnreachable(e)).toBe(false);
   });
   it('keeps the session when the mask matches the account signed in, and still offers the link', async () => {
     const { client, auth } = fakeAuth(session); // ann@example.com
@@ -618,6 +658,31 @@ describe('mountSignIn', () => {
     document.getElementById('elsewhere')!.click(); // unmounted: the page's clicks are no longer watched
     expect(panel().hidden).toBe(false);
   });
+  it('inPlace: stays open on a click or a focus elsewhere; Escape and its button still close it', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<p id="elsewhere">Text</p><button id="outside">App button</button>');
+    const { client } = fakeAuth();
+    const sendLink = vi.fn(async () => ({ status: 'sent', withCode: true }) as SignInLinkResult);
+    mountSignIn(root, { client, redirectTo: 'https://x/', completeFromUrl: false, sendLink, storage: null, inPlace: true });
+    await flush();
+    const magic = button('Email code');
+    magic.click();
+    root.querySelector<HTMLInputElement>('input[type=email]')!.value = 'ann@example.com';
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    expect(root.querySelector('.hw-signin-code-input')).toBeTruthy();
+    document.getElementById('elsewhere')!.click(); // back from the email window: a click on the page
+    expect(panel().hidden).toBe(false);
+    document.getElementById('outside')!.focus(); // the focus moves to another part of the page
+    expect(panel().hidden).toBe(false);
+    expect(magic.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('.hw-signin-code-input')).toBeTruthy();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel().hidden).toBe(true);
+    magic.click();
+    expect(panel().hidden).toBe(false);
+    magic.click();
+    expect(panel().hidden).toBe(true);
+  });
   it('closes a panel that opened on its own with Escape, wherever the focus is, and leaves the focus alone', async () => {
     const f = fakeAuth();
     const w = { location: { href: 'https://x.hintwise.org/?token_hash=h&type=email' }, history: { state: null, replaceState: vi.fn() } };
@@ -870,22 +935,68 @@ describe('mountSignIn', () => {
     expect(statusText()).toBe(EXPIRED_LINK);
     expect(root.querySelector('.hw-signin-finish')).toBeNull(); // the spent link is not offered again
   });
-  it('names the masked address on the button and signs in on the click', async () => {
+  it('names no address before the click, and shows the real one after it, with the panel open', async () => {
     const f = fakeAuth();
     f.auth.verifyOtp.mockImplementationOnce(async () => {
-      f.emit(session);
+      f.emit(session); // supabase-js sends SIGNED_IN before verifyOtp resolves
       return { data: { user: null, session: null }, error: null };
     });
     const w = { location: { href: 'https://x.hintwise.org/?token_hash=h&type=email&email_hint=a***@example.com' }, history: { state: null, replaceState: vi.fn() } };
     mountSignIn(root, { client: f.client, redirectTo: 'https://x/', window: w, profileClient: false });
     await flush();
     await flush();
-    button('Finish signing in as a***@example.com').click();
+    expect(root.querySelector('.hw-signin-finish')!.textContent).toBe('Finish signing in');
+    expect(root.textContent).not.toContain('a***@example.com');
+    button('Finish signing in').click();
     await flush();
     expect(root.querySelector('.hw-signin-user')!.textContent).toBe('Signed in as ann@example.com');
+    expect(panel().hidden).toBe(false); // the account the link signed in to is seen at once
+    expect(root.querySelector('.hw-signin-person')!.getAttribute('aria-expanded')).toBe('true');
     expect(root.querySelector('.hw-signin-finish')).toBeNull();
     f.emit(null); // signing out later does not bring the spent link back
     expect(root.querySelector('.hw-signin-finish')).toBeNull();
+  });
+  it('does not vouch for the address a forwarded link claims (TR-photo2pgn-1)', async () => {
+    // Someone asks for a link to their own account, rewrites its email_hint, and passes it on.
+    const f = fakeAuth();
+    const mallory = { access_token: 'tok-m', user: { id: 'um', email: 'mallory@evil.example' } as User } as Session;
+    f.auth.verifyOtp.mockImplementationOnce(async () => {
+      f.emit(mallory);
+      return { data: { user: null, session: null }, error: null };
+    });
+    const w = { location: { href: 'https://x.hintwise.org/?token_hash=MALLORYS_TOKEN&type=email&email_hint=v***@victim.example' }, history: { state: null, replaceState: vi.fn() } };
+    mountSignIn(root, { client: f.client, redirectTo: 'https://x/', window: w, profileClient: false });
+    await flush();
+    await flush();
+    expect(root.textContent).not.toContain('victim');
+    expect(button('Finish signing in')).toBeTruthy();
+    button('Finish signing in').click();
+    await flush();
+    expect(f.auth.verifyOtp).toHaveBeenCalledWith({ token_hash: 'MALLORYS_TOKEN', type: 'email' });
+    expect(panel().hidden).toBe(false);
+    expect(root.querySelector('.hw-signin-user')!.textContent).toBe('Signed in as mallory@evil.example');
+  });
+  it('keeps "Finish signing in" on offer when the connection is lost, and signs in on the next click', async () => {
+    const f = fakeAuth();
+    f.auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+    f.auth.verifyOtp.mockImplementationOnce(async () => {
+      f.emit(session);
+      return { data: { user: null, session: null }, error: null };
+    });
+    const w = { location: { href: 'https://x.hintwise.org/?token_hash=h&type=email' }, history: { state: null, replaceState: vi.fn() } };
+    mountSignIn(root, { client: f.client, redirectTo: 'https://x/', window: w, profileClient: false });
+    await flush();
+    await flush();
+    button('Finish signing in').click();
+    await flush();
+    expect(statusText()).toBe(UNREACHABLE);
+    expect(statusText()).not.toBe(EXPIRED_LINK);
+    expect(panel().hidden).toBe(false);
+    expect(button('Finish signing in').disabled).toBe(false); // the link was not used
+    button('Finish signing in').click();
+    await flush();
+    expect(f.auth.verifyOtp).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('.hw-signin-user')!.textContent).toBe('Signed in as ann@example.com');
   });
   it('offers to switch accounts when a link for another account arrives while signed in', async () => {
     const f = fakeAuth(session);
@@ -903,6 +1014,27 @@ describe('mountSignIn', () => {
     await flush();
     expect(f.auth.verifyOtp).toHaveBeenCalledWith({ token_hash: 'h', type: 'email' });
     expect(statusText()).toBe(EXPIRED_LINK);
+    expect(root.querySelector('.hw-signin-switch')).toBeNull();
+  });
+  it('keeps a switch offer when the connection is lost, and opens the new account\'s panel after it', async () => {
+    const f = fakeAuth(session);
+    const bea = { access_token: 'tok-b', user: { id: 'u2', email: 'bea@example.org' } as User } as Session;
+    f.auth.verifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+    f.auth.verifyOtp.mockImplementationOnce(async () => {
+      f.emit(bea);
+      return { data: { user: null, session: null }, error: null };
+    });
+    const w = { location: { href: 'https://x.hintwise.org/?token_hash=h&type=email&email_hint=b***@example.org' }, history: { state: null, replaceState: vi.fn() } };
+    mountSignIn(root, { client: f.client, redirectTo: 'https://x/', window: w, profileClient: false });
+    await flush();
+    await flush();
+    button('Switch to b***@example.org?').click();
+    await flush();
+    expect(statusText()).toBe(UNREACHABLE);
+    button('Switch to b***@example.org?').click();
+    await flush();
+    expect(root.querySelector('.hw-signin-user')!.textContent).toBe('Signed in as bea@example.org');
+    expect(panel().hidden).toBe(false);
     expect(root.querySelector('.hw-signin-switch')).toBeNull();
   });
   it('says who is signed in and offers "Use the link instead" when the masks match', async () => {
