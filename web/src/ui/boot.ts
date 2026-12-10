@@ -7,7 +7,7 @@
  * /__udebt/fixture.json (and its samples' advance quizzes at /__udebt/quizzes.json), the fake
  * sign-in, and the functions with their fakes.
  */
-import { CODE_MESSAGES, currentToken, normalizeSignInCode, type AuthClient, type SignInOptions } from '../lib/auth';
+import { CODE_MESSAGES, currentToken, normalizeSignInCode, type AuthClient, type SignInOptions, type UrlWindow } from '../lib/auth';
 import { getMode, type LlmMode } from '../model/prefs';
 import { getSupabase, hasSupabase } from '../lib/supabase';
 import { AdvanceQuizzes, FixtureSamples, LocalStore, StaticSamples, type SampleSource } from '../data/local';
@@ -18,6 +18,7 @@ import { FakeAuth } from '../fake/auth';
 import { allowanceVia, GatewayClient, quizClient, treeVia, type ClientDeps } from '../model/client';
 import { HttpWorkerClient, workerUrl } from '../model/worker';
 import { App, type AppDeps } from './app';
+import { holdSignInLink } from './link';
 
 function safeStorage(kind: 'localStorage' | 'sessionStorage'): Storage | undefined {
   try {
@@ -28,6 +29,15 @@ function safeStorage(kind: 'localStorage' | 'sessionStorage'): Storage | undefin
 }
 
 export const PREVIEW_ENV = { VITE_SUPABASE_URL: 'https://preview.invalid', VITE_SUPABASE_ANON_KEY: 'preview' };
+
+/**
+ * The live sign-in panel's options. udebt lays the panel out in place in its cards (styles.css),
+ * so a click elsewhere on the page leaves the code box open (TR-udebt-5); and a sign-in link
+ * leaves the address bar at start and waits for the next panel (TR-udebt-3, ui/link.ts).
+ */
+export function liveSignIn(client: AuthClient, win: UrlWindow = window): SignInOptions {
+  return { client, inPlace: true, window: holdSignInLink(win) };
+}
 
 /** The delete-account function's answer in the preview: deleted. */
 export const previewDeleteFetch: typeof fetch = async () => new Response(JSON.stringify({ status: 'deleted' }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -46,6 +56,7 @@ export function previewDeps(fixture: Fixture, opts: { doFetch?: typeof fetch; se
     client,
     profileClient: false,
     completeFromUrl: false,
+    inPlace: true,
     // "Email code" sends nothing in the preview; any 6-digit code then signs in.
     sendLink: async () => ({ status: 'sent', withCode: true }),
     verifyCode: async (_email, code) => {
@@ -89,7 +100,7 @@ export function liveDeps(): AppDeps {
   return {
     store: new SupabaseStore(client as unknown as TableClient),
     auth: client,
-    signIn: { client },
+    signIn: liveSignIn(client),
     getToken,
     quiz: (mode?: LlmMode) => quizClient(clientDeps, mode ?? getMode()),
     allowance: allowanceVia(clientDeps),
