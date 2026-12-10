@@ -17,7 +17,7 @@ import { renderMarkdown } from '../src/ui/markdown';
 import { busy, day, extLink, fmt, toast } from '../src/ui/dom';
 import { errorText, evidenceLine } from '../src/ui/screens/quiz';
 import { countBadge, showCount } from '../src/ui/screens/review';
-import { SIGN_IN_NOTES, VISITS } from '../src/ui/screens/settings';
+import { SIGN_IN_NOTES, SIGN_IN_SERVICES, VISITS } from '../src/ui/screens/settings';
 import { CapError, LazyByokClient } from '../src/model/client';
 import { fakeGateway } from '../netlify/functions/lib/fake';
 import { FAKE_TOKEN } from '../netlify/functions/lib/env';
@@ -96,6 +96,8 @@ describe('analytics', () => {
       // It names the sign-in's two localStorage keys (lib/auth.ts), signed in too.
       expect(document.body.textContent).toContain(SIGN_IN_NOTES);
       for (const key of ['hintwise.browserId', 'hintwise.signInCodeAt']) expect(SIGN_IN_NOTES).toContain(key);
+      // And who else handles email sign-in (Cloudflare Turnstile, Resend), signed in too.
+      expect(document.body.textContent).toContain(SIGN_IN_SERVICES);
       for (const field of ['path', 'screen and tab', 'site you came from', 'how long', 'link you follow out', 'script error messages', 'IP address', 'Global Privacy Control', 'Do Not Track'])
         expect(VISITS).toContain(field);
       // The redaction in hw-events.js and events.ts misses some quoting, so the text promises no more.

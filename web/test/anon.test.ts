@@ -23,7 +23,7 @@ import { setByokKey, setMode } from '../src/model/prefs';
 import { App, parseRoute } from '../src/ui/app';
 import { previewDeps } from '../src/ui/boot';
 import { selfCheckFlow } from '../src/ui/screens/quiz';
-import { SIGN_IN_NOTES } from '../src/ui/screens/settings';
+import { SIGN_IN_NOTES, SIGN_IN_SERVICES } from '../src/ui/screens/settings';
 import { StaticSamples } from '../src/data/local';
 
 const env: FnEnv = { supabaseUrl: null, anonKey: null, fakes: true, fakeRepos: {} };
@@ -261,6 +261,7 @@ describe('without signing in', () => {
     expect(byText('h2', 'Sign in')).toBeTruthy();
     expect(byText('li', /stay in this browser/)).toBeTruthy();
     expect(byText('li', SIGN_IN_NOTES)).toBeTruthy();
+    expect(byText('li', SIGN_IN_SERVICES)).toBeTruthy();
     await sitting();
     await go('#/settings');
     await click('button', 'Delete the answers kept in this browser');

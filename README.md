@@ -907,7 +907,9 @@ sent each time you ask for a sign-in email or type a code, so the sign-in servic
 often one browser asks and accept a code only in the browser that asked for it, and
 `hintwise.signInCodeAt`, only the time you last asked for a code (never your address or the
 code), so that for 10 minutes the sign-in panel can take you back to the code box when you come
-back to the page.
+back to the page. Email sign-in also passes through two services. Cloudflare: only when the
+sign-in service asks for a check, Cloudflare Turnstile checks that a person is asking. Resend:
+sends the sign-in email.
 
 **Code for every question.** Questions are written from code excerpts at the analysis's commit:
 a unit's walkthrough steps, else the top of the files its orientation and paths name. A unit that
