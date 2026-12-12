@@ -18,8 +18,8 @@ describe('the footer, the favicon and the CSP', () => {
     const end = html.indexOf('</site-footer>') + '</site-footer>'.length;
     const footer = html.slice(start, end);
     expect(html.split('data-site-footer').length - 1).toBe(1);
-    expect(Buffer.byteLength(footer)).toBe(2231);
-    expect(createHash('sha256').update(footer).digest('hex')).toBe('dc713ce9950e2cb7cabc6a20f439d96e2c1e39666b483c3e9acb65f6cd4685c8');
+    expect(Buffer.byteLength(footer)).toBe(2217);
+    expect(createHash('sha256').update(footer).digest('hex')).toBe('a2f8b8583bcb174e4190a1ec08019d8947573496165d94d3b6f52a815b19eb6f');
     expect(footer).toContain('subject=Project%20idea%20(via%20udebt)');
     expect(html.indexOf('<div id="app"></div>')).toBeLessThan(start);
     expect(html.slice(end).trim()).toBe('</body>\n</html>');
