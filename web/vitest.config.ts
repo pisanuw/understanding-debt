@@ -4,6 +4,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['test/**/*.test.ts'],
+    // No Supabase env in tests, whatever the shell or web/.env holds: the sign-in template's
+    // defaults would otherwise reach the real service (test/auth.test.ts checks; TR-udebt-2).
+    env: { VITE_SUPABASE_URL: '', VITE_SUPABASE_ANON_KEY: '' },
     coverage: {
       provider: 'v8',
       reporter: ['text'],

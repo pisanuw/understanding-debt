@@ -158,7 +158,17 @@ export function toLinkResult(httpStatus: number, data: unknown): SignInLinkResul
 }
 
 const NOT_SET_UP = 'Email sign-in is not set up for this app.';
-const UNREACHABLE = 'Could not reach the sign-in service. Check your connection and try again.';
+export const UNREACHABLE = 'Could not reach the sign-in service. Check your connection and try again.';
+
+/**
+ * True for an Auth error that means the service was not reached, or failed on
+ * its side: supabase-js's AuthRetryableFetchError (status 0 for a fetch that
+ * failed, or a 5xx). It is returned in `error`, not thrown, so without this
+ * check a lost connection reads as a refused token.
+ */
+export function isUnreachable(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AuthRetryableFetchError';
+}
 
 /**
  * Asks the platform's sign-in-link function to email a sign-in code (unless
@@ -243,6 +253,8 @@ export const CODE_MESSAGES = {
   expired: 'That code has expired. Send a new code.',
   none: 'No code for this address is waiting in this browser. Send a new code, or use the link in the email.',
   spent: 'That code has expired or was already used. Send a new code.',
+  /** The code was right, so the check used it up, but Auth could not be reached; the email's link (the same token) still works. */
+  unreachable: 'Could not reach the sign-in service to finish signing in. Check your connection, then use the link in the email or send a new code.',
 } as const;
 
 /** The words for a code that did not sign the visitor in ('' when it did). */
@@ -288,9 +300,10 @@ export async function verifySignInCode(email: string, typed: string, opts: Verif
   if (answer.status !== 'verified') return answer;
   try {
     const { error } = await (opts.client ?? getSupabase()).auth.verifyOtp({ token_hash: answer.tokenHash, type: 'email' });
-    return error ? { status: 'spent' } : { status: 'signed-in' };
+    if (!error) return { status: 'signed-in' };
+    return isUnreachable(error) ? { status: 'error', message: CODE_MESSAGES.unreachable } : { status: 'spent' };
   } catch {
-    return { status: 'error', message: UNREACHABLE };
+    return { status: 'error', message: CODE_MESSAGES.unreachable };
   }
 }
 
@@ -338,10 +351,16 @@ export type CompleteResult =
    * "Finish signing in". Never on page load: mail scanners (Microsoft Safe
    * Links among them) open links in a browser that runs scripts, and a
    * single-use link they verified is spent before the person clicks it.
-   * `hint` is the masked address, or ''.
+   * `hint` is the masked address the link's email_hint claims, or ''. It is
+   * not checked against the token (whoever passes a link on can rewrite it),
+   * so mountSignIn never shows it as the account the click signs in to.
    */
   | { status: 'finish'; hint: string; accept: () => Promise<CompleteResult> }
-  | { status: 'error'; message: string };
+  /**
+   * `retryable`: the sign-in service was not reached (a lost connection, or a
+   * 5xx), so the link was not used and `accept` may be tried again.
+   */
+  | { status: 'error'; message: string; retryable?: boolean };
 
 /** The parts of window that completeSignInFromUrl touches. */
 export interface UrlWindow {
@@ -381,6 +400,8 @@ export function maskEmail(email: string | null | undefined): string {
  *   collide, so the link is never dropped silently);
  * - another account signed in: asks first ({ status: 'confirm' }), so a link
  *   someone else sent cannot silently swap the visitor's account.
+ * An `accept` that cannot reach the service answers { status: 'error',
+ * retryable: true } with UNREACHABLE: the link was not used and still works.
  */
 export async function completeSignInFromUrl(client: AuthClient = getSupabase(), win: UrlWindow = window): Promise<CompleteResult> {
   let url: URL;
@@ -398,8 +419,15 @@ export async function completeSignInFromUrl(client: AuthClient = getSupabase(), 
   url.searchParams.delete('email_hint');
   win.history.replaceState(win.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   const verify = async (): Promise<CompleteResult> => {
-    const { error } = await client.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
-    return error ? { status: 'error', message: EXPIRED_LINK } : { status: 'signed-in' };
+    let error: unknown;
+    try {
+      ({ error } = await client.auth.verifyOtp({ token_hash: tokenHash, type: 'email' }));
+    } catch {
+      return { status: 'error', message: UNREACHABLE, retryable: true };
+    }
+    if (!error) return { status: 'signed-in' };
+    // A lost connection is not a refusal: the link still works, so say so and let it be tried again.
+    return isUnreachable(error) ? { status: 'error', message: UNREACHABLE, retryable: true } : { status: 'error', message: EXPIRED_LINK };
   };
   const { data } = await client.auth.getSession();
   const current = data.session?.user;
@@ -646,6 +674,14 @@ export interface SignInOptions {
   /** Finish a sign-in link found in the page URL (default true). */
   completeFromUrl?: boolean;
   window?: UrlWindow;
+  /**
+   * The panel is laid out in place (in a card, as udebt does), not dropped
+   * down from a top bar: a click elsewhere, or the focus moving to another
+   * part of the page, leaves it open, so the code box waits while the visitor
+   * reads the email in another window. Escape and the button that opened it
+   * still close it. Default false.
+   */
+  inPlace?: boolean;
 }
 
 /** The client mountSignIn should create profiles with, or null. */
@@ -679,7 +715,8 @@ interface CodeStep {
  * The panel also opens on its own when there is something to read or do: a
  * "Finish signing in" or "Switch to ...?" offer, or a message such as the
  * farewell after "Delete my account". Escape, a click elsewhere, or the
- * focus moving to another part of the page closes it.
+ * focus moving to another part of the page closes it (with `inPlace`, only
+ * Escape and the button that opened it).
  * On mount it finishes a sign-in link found in the URL. Returns the
  * unsubscribe function.
  */
@@ -725,8 +762,11 @@ export function mountSignIn(el: HTMLElement, opts: SignInOptions = {}): () => vo
   let failedChecks = 0;
   /** A sign-in link waiting for the visitor's yes: "Switch to ...?", or "Use the link instead". */
   let pendingSwitch: { note: string; label: string; accept: () => Promise<CompleteResult> } | null = null;
-  /** A sign-in link waiting for the visitor's click while signed out: "Finish signing in". */
-  let pendingFinish: { label: string; accept: () => Promise<CompleteResult> } | null = null;
+  /**
+   * A sign-in link waiting for the visitor's click while signed out: "Finish signing in". It names
+   * no address: the link's email_hint is not tied to its token, so it could name someone else.
+   */
+  let pendingFinish: { accept: () => Promise<CompleteResult> } | null = null;
   let shownUser: User | null = null;
   let shownUserId: string | null = null;
   /** The code step, kept across re-renders while signed out; null shows the email form. */
@@ -1009,8 +1049,16 @@ export function mountSignIn(el: HTMLElement, opts: SignInOptions = {}): () => vo
         }
         const sw = button(offer.label, () => {
           pendingSwitch = null;
+          const asked = shownUserId;
           void offer.accept().then((r) => {
-            if (r.status === 'error') say(r.message);
+            if (r.status === 'error') {
+              // Not reached: the link was not used, so it stays on offer (unless the account changed meanwhile).
+              if (r.retryable && shownUserId === asked) pendingSwitch = offer;
+              say(r.message);
+            }
+            // supabase-js sends SIGNED_IN before verifyOtp resolves, so this is the link's account: keep its
+            // panel open, so "Signed in as <the real address>" is seen at once.
+            if (r.status === 'signed-in') open = true;
             render(shownUser);
           });
         });
@@ -1028,11 +1076,18 @@ export function mountSignIn(el: HTMLElement, opts: SignInOptions = {}): () => vo
         const note = document.createElement('p');
         note.className = 'hw-signin-note';
         note.textContent = 'Your sign-in link is ready.';
-        const finish = button(offer.label, () => {
+        const finish = button('Finish signing in', () => {
           pendingFinish = null;
           finish.disabled = true;
           void offer.accept().then((r) => {
-            if (r.status === 'error') say(r.message);
+            if (r.status === 'error') {
+              // Not reached: the link was not used, so it stays on offer while nobody is signed in.
+              if (r.retryable && shownUserId === null) pendingFinish = offer;
+              say(r.message);
+            }
+            // supabase-js sends SIGNED_IN before verifyOtp resolves, so the account's own view is drawn by now:
+            // keep its panel open, so "Signed in as <the real address>" is seen at once, on a phone too.
+            if (r.status === 'signed-in' && shownUserId !== null) open = true;
             render(shownUser);
           });
         });
@@ -1114,14 +1169,16 @@ export function mountSignIn(el: HTMLElement, opts: SignInOptions = {}): () => vo
     if (open && !e.composedPath().includes(el)) setOpen(false);
   };
   doc.addEventListener('keydown', onKey);
-  el.addEventListener('focusout', onFocusOut);
-  doc.addEventListener('click', onClickAway);
+  if (!opts.inPlace) {
+    el.addEventListener('focusout', onFocusOut);
+    doc.addEventListener('click', onClickAway);
+  }
 
   if (opts.completeFromUrl !== false) {
     void completeSignInFromUrl(client, opts.window ?? window).then((r) => {
       if (r.status === 'error') say(r.message);
       if (r.status === 'finish') {
-        pendingFinish = { label: r.hint ? `Finish signing in as ${r.hint}` : 'Finish signing in', accept: r.accept };
+        pendingFinish = { accept: r.accept };
         if (!shownUserId) {
           open = true;
           render(shownUser);

@@ -19,6 +19,14 @@ export const VISITS =
 /** What the platform template's email sign-in keeps in localStorage (lib/auth.ts), named by its keys. */
 export const SIGN_IN_NOTES = `Email sign-in keeps two notes in this browser’s local storage: ${BROWSER_ID_KEY}, a random id sent each time you ask for a sign-in email or type a code, so the sign-in service can limit how often one browser asks and accept a code only in the browser that asked for it, and ${CODE_ASKED_KEY}, only the time you last asked for a code (never your address or the code), so that for ${SIGN_IN_CODE_MINUTES} minutes the sign-in panel can take you back to the code box when you come back to the page.`;
 
+/**
+ * Who else handles email sign-in: the platform's sign-in service sends the email through Resend,
+ * and asks for Cloudflare Turnstile's check when one address, browser or network asks too often
+ * (the owner's words for photo2pgn's privacy page, 7 December 2026, option 1; the same gap here).
+ */
+export const SIGN_IN_SERVICES =
+  'Email sign-in also passes through two services. Cloudflare: only when the sign-in service asks for a check, Cloudflare Turnstile checks that a person is asking. Resend: sends the sign-in email.';
+
 export function settingsScreen(app: App): HTMLElement {
   const storage = app.deps.storage;
   // Not chosen yet: the HintWise key when it serves this visitor (signed in, or the shared
@@ -72,6 +80,7 @@ export function settingsScreen(app: App): HTMLElement {
         h('li', null, 'When you sign in, udebt asks once whether to copy these answers into your account, keep them separate, or discard them.'),
         h('li', null, 'The samples’ analyses and questions are files of this site; their code is read from GitHub at the pinned commit through udebt’s functions, which keep nothing.'),
         h('li', null, SIGN_IN_NOTES),
+        h('li', null, SIGN_IN_SERVICES),
         h('li', null, VISITS),
       )
     : h(
@@ -82,6 +91,7 @@ export function settingsScreen(app: App): HTMLElement {
         h('li', null, 'Analyses of public repositories (units, decisions, file and line references, never code) are shared with every signed-in person, as is the fact that a repository is in udebt.'),
         h('li', null, 'Where: HintWise’s database (Supabase, US East). The HintWise gateway records the cost of each model call. "Delete my account" (choose your address under Account, above) removes your records, sessions and repositories in udebt and every other HintWise app.'),
         h('li', null, SIGN_IN_NOTES),
+        h('li', null, SIGN_IN_SERVICES),
         h('li', null, VISITS),
       );
   const local = app.deps.anon;

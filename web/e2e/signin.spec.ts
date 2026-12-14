@@ -63,6 +63,10 @@ for (const [width, scheme] of [[1280, 'light'], [390, 'dark']] as const) {
     await expect(card.getByRole('button', { name: 'Send a new code' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Use a different email address' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // Back from reading the email in another window, a click on the page leaves the code box open (TR-udebt-5).
+    await page.getByRole('heading', { level: 1 }).click();
+    await expect(code).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     await code.fill('12345');
     await code.press('Enter');
