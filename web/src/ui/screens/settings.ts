@@ -21,11 +21,12 @@ export const SIGN_IN_NOTES = `Email sign-in keeps two notes in this browser’s 
 
 /**
  * Who else handles email sign-in: the platform's sign-in service sends the email through Resend,
- * and asks for Cloudflare Turnstile's check when one address, browser or network asks too often
- * (the owner's words for photo2pgn's privacy page, 7 December 2026, option 1; the same gap here).
+ * and asks for Cloudflare Turnstile's check when one address, browser or network asks too often;
+ * Cloudflare also carries every request to the sign-in service (the owner's words for photo2pgn's
+ * privacy page, 7 December 2026, option 1, as changed on 14 December 2026, decision 3).
  */
 export const SIGN_IN_SERVICES =
-  'Email sign-in also passes through two services. Cloudflare: only when the sign-in service asks for a check, Cloudflare Turnstile checks that a person is asking. Resend: sends the sign-in email.';
+  'Email sign-in also passes through two services. Cloudflare: carries the traffic to HintWise\'s sign-in service, and when that service asks for a check, Cloudflare Turnstile checks that a person is asking. Resend: sends the sign-in email.';
 
 export function settingsScreen(app: App): HTMLElement {
   const storage = app.deps.storage;

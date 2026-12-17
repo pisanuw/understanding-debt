@@ -159,7 +159,9 @@ describe('who else handles email sign-in', () => {
     // Turnstile's script and frame come from Cloudflare (lib/auth.ts, and the policy allows them).
     expect(TURNSTILE_SCRIPT.startsWith('https://challenges.cloudflare.com/')).toBe(true);
     expect(toml).toContain('https://challenges.cloudflare.com');
-    expect(SIGN_IN_SERVICES).toContain('Cloudflare: only when the sign-in service asks for a check, Cloudflare Turnstile checks that a person is asking.');
+    expect(SIGN_IN_SERVICES).toContain(
+      "Cloudflare: carries the traffic to HintWise's sign-in service, and when that service asks for a check, Cloudflare Turnstile checks that a person is asking.",
+    );
     // The email goes through the platform's sign-in-link function, which sends it through Resend.
     expect(auth).toContain('/functions/v1/sign-in-link');
     expect(SIGN_IN_SERVICES).toContain('Resend: sends the sign-in email.');
