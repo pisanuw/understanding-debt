@@ -405,3 +405,207 @@ describe('a visitor\'s page, and Bob signs in in another tab', () => {
     expect(host.sent).toContain('POST /api/questions as nobody');
   }, 30_000);
 });
+
+/** Bob signs in in the other tab and this page hears of it at once. */
+async function heardBob(): Promise<void> {
+  bobSignsIn();
+  await pageHears(BOB);
+}
+/** Once Bob's page is up and Ann's flow has had its second to be refused: nothing was written or asked of a model as Bob. */
+async function nothingAsBob(): Promise<void> {
+  await vi.waitFor(() => expect($('.who .email').textContent).toBe('bob@example.com'), SOON);
+  await new Promise((r) => setTimeout(r, 1800));
+  expect(host.kept(BOB)).toEqual(NONE);
+  expect(host.asBob().filter((s) => !s.startsWith('GET '))).toEqual([]);
+  expect(host.charged).not.toContain('Bob');
+}
+/** A question Ann missed long ago, due for review; `type` says who checked it. */
+const missed = (type: 'self-checked' | 'quiz') =>
+  ({ id: 1, user_id: ANN, repo_id: 1, sha: SHA, unit_id: 'chat-flow', ts: '2026-11-01T00:00:00.000Z', level: 1, verdict: 'wrong', confidence: 2, type, source: 'quiz', question: 'Missed?', data: { reference: 'It streams.' } });
+const pressIn = (el: HTMLElement, text: string) => {
+  const b = [...el.querySelectorAll('button')].find((e) => e.textContent?.trim() === text);
+  if (!b) throw new Error(`no button ${text} in: ${el.textContent}`);
+  b.click();
+};
+
+describe('the page hears of Bob while a request of Ann\'s is being answered: her screen stays hers', () => {
+  it('add: the repository found is not put in Bob\'s list', async () => {
+    await annsPage('#/add', 'A new analysis');
+    let heard = false;
+    host.after = { request: 'GET analyses', run: () => ((heard = true), heardBob()) };
+    add(KNOWN);
+    await vi.waitFor(() => expect(heard).toBe(true), SOON);
+    await nothingAsBob();
+  }, 30_000);
+
+  it('add: the analysis is not started as Bob', async () => {
+    localStorage.setItem('hintwise.anthropicKey', 'sk-ann');
+    await annsPage('#/add', 'A new analysis');
+    host.after = { request: 'GET repositories', run: heardBob };
+    add('https://github.com/acme/new');
+    await nothingAsBob();
+  }, 30_000);
+
+  it('offer: the answers are not copied into Bob\'s account', async () => {
+    const { id: _id, user_id: _user, ...r } = missed('self-checked');
+    localStorage.setItem('udebt.local.v1.digitalme', JSON.stringify({ records: [{ ...r, id: 1 }], decided: 0 }));
+    await annsPage('#/', 'Answers from before you signed in');
+    await shows('debt index'); // the cards have been read: the next reading of the repositories is the copy's
+    host.after = { request: 'GET repositories', run: heardBob };
+    button('Copy into my account').click();
+    await nothingAsBob();
+    expect(JSON.parse(localStorage.getItem('udebt.local.v1.digitalme') ?? '{}').decided).toBe(0);
+  }, 30_000);
+
+  it('quiz: the session is not kept as Bob\'s, and the sitting that follows is graded as Ann\'s or not at all', async () => {
+    await annsPage('#/r/1/quiz', 'Written and graded by the model');
+    const flow = $('#quiz-flow');
+    host.after = { request: 'POST /api/questions', run: heardBob };
+    $<HTMLSelectElement>('#quiz-n').value = '1';
+    button('Start').click();
+    await vi.waitFor(() => expect(flow.querySelector('textarea')).not.toBeNull(), SOON);
+    (flow.querySelector('textarea') as HTMLTextAreaElement).value = 'Typed by Ann.';
+    pressIn(flow, 'Check Answer and Grade');
+    await vi.waitFor(() => expect(flow.textContent).toContain(NOT_SENT), SOON);
+    await nothingAsBob();
+    expect(host.charged).toEqual(['Ann']);
+  }, 30_000);
+
+  it('quiz: a sitting under way is not graded on Bob\'s allowance', async () => {
+    await annsPage('#/r/1/quiz', 'Written and graded by the model');
+    const flow = $('#quiz-flow');
+    await modelQuestion();
+    answerIt();
+    await heardBob();
+    pressIn(flow, 'Check Answer and Grade');
+    await nothingAsBob();
+    expect(host.charged).toEqual(['Ann']);
+  }, 30_000);
+
+  it.each([
+    ['recorded by the function: the end of the session is not Bob\'s to write', false],
+    ['left for the page to record: not in Bob\'s records', true],
+  ])('quiz: a sitting just graded, %s', async (_what, left) => {
+    await annsPage('#/r/1/quiz', 'Written and graded by the model');
+    await modelQuestion();
+    answerIt();
+    host.noRecords = left;
+    host.after = { request: 'POST /api/grade', run: heardBob };
+    button('Check Answer and Grade').click();
+    await nothingAsBob();
+    expect(host.charged).toEqual(['Ann', 'Ann']);
+    expect(host.kept(ANN).records).toHaveLength(left ? 0 : 1);
+  }, 30_000);
+
+  it.each(['self-checked', 'quiz'] as const)('review: an item due (%s) is not saved or graded as Bob\'s', async (type) => {
+    await annsPage('#/', 'debt index');
+    app?.forget();
+    host.tables.records.push(missed(type));
+    window.location.hash = '#/r/1/review';
+    await shows('Due now: 1');
+    const flow = $('#review-flow');
+    const start = button('Review what is due');
+    await heardBob();
+    start.click();
+    (flow.querySelector('textarea') as HTMLTextAreaElement).value = 'Typed by Ann.';
+    if (type === 'quiz') pressIn(flow, 'Check Answer and Grade');
+    else {
+      pressIn(flow, 'Check Answer');
+      pressIn(flow, 'Correct');
+    }
+    await vi.waitFor(() => expect(flow.textContent).toContain(NOT_SENT), SOON);
+    await nothingAsBob();
+    expect(host.charged).toEqual([]);
+    expect(host.kept(ANN).records).toHaveLength(1);
+  }, 30_000);
+
+  it('quiz: a Start pressed on her screen reads no code and writes no questions as Bob', async () => {
+    await annsPage('#/r/1/quiz', 'Written and graded by the model');
+    const start = button('Start');
+    await heardBob();
+    start.click();
+    await nothingAsBob();
+    expect(host.charged).toEqual([]);
+    expect(host.sent.filter((s) => s.includes('/api/excerpt') || s.includes('/api/tree') || s.includes('/api/questions'))).toEqual([]);
+  }, 30_000);
+});
+
+describe('with the browser\'s own Anthropic key', () => {
+  const ownKeyQuiz = async () => {
+    localStorage.setItem('hintwise.anthropicKey', 'sk-ann');
+    localStorage.setItem('hintwise.llmMode', 'byok');
+    localStorage.setItem('udebt.quizKind', 'model');
+    await annsPage('#/r/1/quiz', 'with your own Anthropic key');
+  };
+
+  it('control: Ann alone, questions with their code and a grade, kept in her account', async () => {
+    await ownKeyQuiz();
+    await modelQuestion();
+    answerIt();
+    button('Check Answer and Grade').click();
+    await shows('1 correct (one grading call).');
+    expect(host.ownKey).toHaveLength(2);
+    expect(host.ownKey[0]).toContain('a line of code');
+    expect(host.charged).toEqual([]);
+    expect(host.kept(ANN).records).toHaveLength(1);
+  }, 30_000);
+
+  it('questions: no call is paid for once the session is Bob\'s', async () => {
+    await ownKeyQuiz();
+    bobSignsIn();
+    button('Start').click();
+    await vi.waitFor(() => expect(host.ownKey.length > 0 || main().includes('not sent')).toBe(true), SOON);
+    expect(host.ownKey).toEqual([]);
+    expect(host.asBob()).toEqual([]);
+    expect(main()).toContain(NOT_SENT);
+  }, 30_000);
+
+  it('questions: nor when he signs in while their code is being read', async () => {
+    await ownKeyQuiz();
+    host.after = { request: 'GET /api/excerpt', run: bobSignsIn };
+    button('Start').click();
+    await vi.waitFor(() => expect(host.ownKey.length > 0 || main().includes('not sent')).toBe(true), SOON);
+    expect(host.sent).toContain('GET /api/excerpt as Ann');
+    expect(host.ownKey).toEqual([]);
+    expect(main()).toContain(NOT_SENT);
+  }, 30_000);
+
+  it('grading: no call is paid for whose result could not be kept', async () => {
+    await ownKeyQuiz();
+    await modelQuestion();
+    answerIt();
+    expect(host.ownKey).toHaveLength(1);
+    bobSignsIn();
+    button('Check Answer and Grade').click();
+    await vi.waitFor(() => expect(host.ownKey.length > 1 || main().includes('not sent')).toBe(true), SOON);
+    expect(host.ownKey).toHaveLength(1);
+    expect(host.kept(BOB)).toEqual(NONE);
+    expect(main()).toContain(NOT_SENT);
+    expect(main()).not.toContain('Your answers were graded');
+  }, 30_000);
+});
+
+describe('a refused sitting of several questions', () => {
+  it('lists every answer typed, as text and once, so each can be copied', async () => {
+    await annsPage('#/r/1/quiz', 'Written and graded by the model');
+    $<HTMLSelectElement>('#quiz-n').value = '3';
+    button('Start').click();
+    await vi.waitFor(() => $('.card.question textarea'), SOON);
+    answerIt('First <b>answer</b>.');
+    button('Next').click();
+    button("I don't know").click();
+    button('Next question').click();
+    answerIt('Third answer.');
+    bobSignsIn();
+    for (const presses of [1, 2]) {
+      button('Check Answer and Grade').click();
+      await vi.waitFor(() => expect(main().split(NOT_SENT)).toHaveLength(presses + 1), SOON);
+    }
+    const lists = document.querySelectorAll('[data-testid=typed-answers]');
+    expect(lists).toHaveLength(1);
+    const items = [...lists[0].querySelectorAll('li')].map((li) => li.lastChild?.textContent);
+    expect(items).toEqual(['First <b>answer</b>.', 'Third answer.']);
+    expect(lists[0].querySelector('b')).toBeNull();
+    expect(host.asBob()).toEqual([]);
+  }, 30_000);
+});

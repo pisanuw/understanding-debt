@@ -47,6 +47,8 @@ export class FakeHost {
   sent: string[] = [];
   /** Who each model call was charged to; 'the shared allowance' for a visitor's. */
   charged: string[] = [];
+  /** The prompts sent to api.anthropic.com with the browser's own key. */
+  ownKey: string[] = [];
   /** Runs once (awaited), when the page's request of this name has been answered and before the page hears it. */
   after: { request: string; run: () => unknown } | null = null;
   /** Auth's answer to a refresh of the stored session. */
@@ -129,6 +131,11 @@ export class FakeHost {
     if (u.pathname === '/samples/digitalme.json') return Response.json(fixture);
     if (u.pathname === '/samples/digitalme.quizzes.json') return Response.json(quizzes);
     if (u.pathname === '/auth/v1/token') return this.refresh ? Response.json(this.refresh()) : Response.json({ error: 'invalid_grant' }, { status: 400 });
+    if (u.hostname === 'api.anthropic.com') {
+      const body = JSON.parse(String(init?.body)) as Parameters<typeof fakeGateway>[0];
+      this.ownKey.push(body.messages.map((m) => m.content).join('\n'));
+      return Response.json({ id: 'm', type: 'message', role: 'assistant', ...fakeGateway(body) });
+    }
     const rest = u.pathname.startsWith('/rest/v1/') ? u.pathname.slice(9) : null;
     // The template's own calls (ensure_profile, of the platform's schema) are not the app's.
     if (rest !== null && (h.get('content-profile') ?? h.get('accept-profile')) !== 'app_udebt') return Response.json(null);

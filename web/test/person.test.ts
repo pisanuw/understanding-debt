@@ -5,7 +5,7 @@
  * of the shared client's `auth`, and the smaller rules around a refusal.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { isTheirs, personStore, personTokens, pinnedClient, tokenOf, tokenSubject, waitForSession, type SessionNow } from '../src/data/person';
+import { isTheirs, personStore, personTokens, pinnedClient, sessionOf, tokenOf, tokenSubject, waitForSession, type SessionNow } from '../src/data/person';
 import { SESSION_MOVED, isMoved, type UdebtStore } from '../src/data/store';
 import { LocalStore, type SampleSource } from '../src/data/local';
 import type { AuthClient } from '../src/lib/auth';
@@ -102,6 +102,21 @@ describe('a person\'s token', () => {
   it('checks the session that was answered, not one read before it', async () => {
     during = () => (now = own(BOB));
     await expect(personTokens(ANN, client).getToken()).rejects.toThrow(SESSION_MOVED);
+  });
+
+  it('is the token of the session that was checked, when the next reading would be Bob\'s', async () => {
+    during = (n) => { if (n >= 2) now = own(BOB); };
+    expect(tokenSubject((await personTokens(ANN, client).getToken()) ?? '')).toBe(ANN);
+    expect(reads).toBe(1);
+    now = own(ANN);
+    during = null;
+    const data = pinnedClient(ENV, ANN, sessionOf(client), host.fetch);
+    await new Promise((r) => setTimeout(r, 0)); // supabase-js reads once as the client is made
+    reads = 0;
+    during = (n) => { if (n >= 2) now = own(BOB); };
+    await data.from('jobs').select('id');
+    expect(host.sent).toEqual(['GET jobs as Ann']);
+    expect(reads).toBe(1);
   });
 
   it('is refreshed after a refusal only while the session is theirs', async () => {

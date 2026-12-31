@@ -59,6 +59,12 @@ function orientationBox(o: Orientation): HTMLElement {
   return h('details', { open: true, class: 'orientation' }, h('summary', null, 'Orientation: read this first'), dl);
 }
 
+/** What was typed in a sitting so far, as text to copy: only the last answer is still in its box. */
+function typedAnswers(given: Answered[]): HTMLElement {
+  const typed = given.filter((a) => a.answer.trim());
+  return h('div', { class: 'small', 'data-testid': 'typed-answers' }, h('p', null, 'The answers you typed in this sitting:'), h('ul', { class: 'list' }, ...typed.map((a) => h('li', null, h('div', { class: 'muted' }, a.question), a.answer))));
+}
+
 /** What to say when no model is in use. */
 export function offText(app: App): string {
   return app.anonymous ? 'No model is in use: add your own Anthropic key in Settings, or sign in.' : 'Model features are off. Choose the HintWise key or your own key in Settings.';
@@ -236,6 +242,10 @@ export function askFlow(app: App, view: RepoView, box: HTMLElement, questions: S
     } catch (e) {
       done();
       box.append(h('p', { class: 'error' }, graded && isMoved(e) ? `Your answers were graded, but the result was not recorded. ${errorText(e)}` : errorText(e, app.anonymous)));
+      if (typed && isMoved(e)) {
+        box.querySelector('[data-testid=typed-answers]')?.remove();
+        box.append(typedAnswers(given));
+      }
     }
   }
 
