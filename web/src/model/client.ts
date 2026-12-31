@@ -13,6 +13,7 @@
 import type { GradeRequest, QuestionsRequest } from '../core/assemble';
 import type { Excerpt, ExcerptRef } from '../core/excerpts';
 import type { EvidenceRow, Grade, Question } from '../core/quiz';
+import { isMoved } from '../data/store';
 import type { AskDeps } from '../lib/llm';
 import { getMode, type LlmMode } from './prefs';
 import type { TreeAnswer, TreeFetch } from './tree';
@@ -65,6 +66,7 @@ export class ApiError extends Error {
 }
 
 export interface ClientDeps {
+  /** The person's token, or null for a visitor; it fails when the session is another person's (data/person.ts). */
   getToken: () => Promise<string | null>;
   fetch?: typeof fetch;
   /** Where /api lives (default: this site). */
@@ -96,7 +98,10 @@ async function call<T>(deps: ClientDeps, path: string, init: RequestInit = {}, a
   if (res.status === 401 && token && !retried && deps.refreshToken) {
     // A token the server refused (expired, or rotated by another tab): refresh the session once
     // and send the same request again. Nothing was spent: every refusal comes before the model call.
-    const fresh = await deps.refreshToken().catch(() => null);
+    const fresh = await deps.refreshToken().catch((e: unknown) => {
+      if (isMoved(e)) throw e; // another person's session: the answer is not "sign in again"
+      return null;
+    });
     if (fresh && fresh !== token) return call<T>({ ...deps, getToken: async () => fresh }, path, init, anyone, true);
   }
   const data: unknown = await res.json().catch(() => ({}));

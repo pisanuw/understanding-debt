@@ -7,12 +7,13 @@
 import { parseGitHubUrl } from '../../core/specs';
 import { getByokKey } from '../../model/prefs';
 import { repoHref, type App } from '../app';
+import type { Scope } from '../scope';
 import { badge, busy, button, clear, day, h } from '../dom';
 
 export const POLL_MS = 5000;
 
-function jobsList(app: App, box: HTMLElement): void {
-  void app.store
+function jobsList(me: Scope, box: HTMLElement): void {
+  void me.store
     .jobs()
     .then((jobs) => {
       clear(box);
@@ -36,6 +37,8 @@ export async function addScreen(app: App): Promise<HTMLElement> {
     s.dataset.title = 'Add a repository';
     return s;
   }
+  // The person this screen is drawn for: whatever is pressed on it is done for them or not at all.
+  const me = app.scope;
   const url = h('input', { type: 'url', id: 'add-url', class: 'grow', placeholder: 'https://github.com/owner/name', 'aria-label': 'Repository URL', required: true });
   const rev = h('input', { type: 'text', id: 'add-rev', placeholder: 'commit (optional)', 'aria-label': 'Commit', size: '14' });
   const out = h('div', { class: 'gap-top' });
@@ -54,10 +57,10 @@ export async function addScreen(app: App): Promise<HTMLElement> {
     const done = busy(go, 'Checking');
     void (async () => {
       try {
-        const known = await app.store.findRepository(g.url);
-        if (known && (await app.store.analyses(known.id)).length) {
-          await app.store.addMine(known.id);
-          app.forget();
+        const known = await me.store.findRepository(g.url);
+        if (known && (await me.store.analyses(known.id)).length) {
+          await me.store.addMine(known.id);
+          me.forget();
           out.append(h('p', null, `${known.name} is in your list: `, h('a', { href: repoHref(known.id) }, 'open it'), '.'));
           return;
         }
@@ -70,21 +73,26 @@ export async function addScreen(app: App): Promise<HTMLElement> {
           out.append(h('p', { class: 'warn' }, app.deps.preview ? 'The analysis service does not run in the preview.' : 'The analysis service is not configured for this site yet.'));
           return;
         }
-        const token = await app.deps.getToken();
+        const token = await me.calls.getToken();
         if (!token) throw new Error('Sign in first.');
         const { DEFAULT_MODEL } = await import('../../lib/llm');
         const r = await app.deps.worker.start({ url: g.url, ...(rev.value.trim() ? { rev: rev.value.trim() } : {}), model: DEFAULT_MODEL }, key, token);
         out.append(h('p', null, `Analysing ${g.owner}/${g.repo} (${r.status}). This takes a few minutes; this page shows the result when it is done.`));
-        jobsList(app, jobs);
+        jobsList(me, jobs);
         const timer = setInterval(() => {
-          void app.store.jobs().then((js) => {
-            const j = r.job === null ? js[0] : js.find((x) => x.id === r.job);
-            if (j && (j.status === 'done' || j.status === 'failed')) {
-              clearInterval(timer);
-              app.forget();
-              jobsList(app, jobs);
-            }
-          });
+          // The page now shows someone else: nobody is waiting for this job here.
+          if (app.scope !== me) return clearInterval(timer);
+          void me.store
+            .jobs()
+            .then((js) => {
+              const j = r.job === null ? js[0] : js.find((x) => x.id === r.job);
+              if (j && (j.status === 'done' || j.status === 'failed')) {
+                clearInterval(timer);
+                me.forget();
+                jobsList(me, jobs);
+              }
+            })
+            .catch(() => undefined); // asked again at the next turn
         }, POLL_MS);
       } catch (e) {
         out.append(h('p', { class: 'error' }, e instanceof Error ? e.message : String(e)));
@@ -93,7 +101,7 @@ export async function addScreen(app: App): Promise<HTMLElement> {
       }
     })();
   });
-  jobsList(app, jobs);
+  jobsList(me, jobs);
   const s = h(
     'section',
     null,

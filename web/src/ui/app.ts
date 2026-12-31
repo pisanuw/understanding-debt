@@ -13,17 +13,18 @@
 import type { User } from '@supabase/supabase-js';
 import type { AdvanceFile } from '../core/advance';
 import type { Excerpt, ExcerptRef } from '../core/excerpts';
-import { repoScores, type RepoScores } from '../core/repo-scores';
+import type { RepoScores } from '../core/repo-scores';
 import type { EvidenceRow } from '../core/quiz';
-import { pickAnalysis, type Analysis, type Repository } from '../core/specs';
+import type { Analysis, Repository } from '../core/specs';
 import type { LocalStore } from '../data/local';
 import type { UdebtStore } from '../data/store';
 import { onAuth, type AuthClient, type SignInOptions } from '../lib/auth';
-import { getByokKey, getMode, type LlmMode } from '../model/prefs';
+import type { LlmMode } from '../model/prefs';
 import type { AllowanceAnswer, QuizClient } from '../model/client';
-import { TreeCache, type TreeFetch } from '../model/tree';
+import type { TreeCache, TreeFetch } from '../model/tree';
 import type { WorkerClient } from '../model/worker';
 import { clear, h } from './dom';
+import { Scope } from './scope';
 import { addScreen } from './screens/add';
 import { homeScreen } from './screens/home';
 import { offerCard } from './screens/offer';
@@ -55,7 +56,16 @@ export interface AppDeps {
   worker: WorkerClient | null;
   preview: boolean;
   storage?: Storage;
+  /**
+   * The calls that carry a person's sign-in, each sent with that person's session or not at all
+   * (data/person.ts); null: a visitor who is not signed in, whose calls carry none. Without it (the
+   * preview, one fake person) the ones above serve everybody.
+   */
+  forPerson?: (userId: string | null) => PersonDeps;
 }
+
+/** What is made for one person: every call that carries their session. */
+export type PersonDeps = Pick<AppDeps, 'store' | 'getToken' | 'quiz' | 'allowance' | 'excerpt' | 'tree'>;
 
 export interface RepoView {
   repo: Repository;
@@ -99,7 +109,7 @@ export function unitHref(id: number, unit: string): string {
 
 export class App {
   user: User | null = null;
-  private readonly cache = new Map<number, RepoView>();
+  private current: Scope | null = null;
   private readonly main: HTMLElement;
   private readonly who: HTMLElement;
   private renderSeq = 0;
@@ -110,8 +120,6 @@ export class App {
   private leaving: (() => void)[] = [];
   /** The same for the screen being built. */
   private building: (() => void)[] = [];
-  /** Directory listings for units that name only directories, kept for this page session (model/tree.ts). */
-  readonly trees: TreeCache | null;
   /** Whether the first sign-in state (the session restored at load) has arrived. */
   private authKnown = false;
 
@@ -120,7 +128,6 @@ export class App {
     readonly deps: AppDeps,
     readonly win: Window = window,
   ) {
-    this.trees = deps.tree ? new TreeCache(deps.tree) : null;
     this.who = h('nav', { class: 'who', 'aria-label': 'Account' });
     const top = h('header', { class: 'top' }, h('div', { class: 'wrap' }, h('a', { class: 'brand', href: '#/' }, h('strong', null, 'udebt'), h('span', null, 'understanding debt')), this.who));
     this.main = h('main', { class: 'wrap', id: 'main' });
@@ -139,7 +146,6 @@ export class App {
       // The same person with a new token (TOKEN_REFRESHED, about hourly, or after a refused call):
       // nothing to draw again, and drawing would throw away a sitting in progress.
       if (!changed && !first) return;
-      if (changed) this.cache.clear();
       if (changed && !first && this.deps.anon) {
         // Repository ids differ between the browser's samples and the signed-in store: signing in
         // or out starts again from the list (a repository page, the sign-in page, or any page on
@@ -156,9 +162,20 @@ export class App {
     }, this.deps.auth);
   }
 
+  /** What the page may do for the person it now shows (scope.ts); a new one when that person changes. */
+  get scope(): Scope {
+    const id = this.user?.id ?? null;
+    if (this.current?.userId !== id) this.current = new Scope(id, this.deps);
+    return this.current as Scope;
+  }
+
   /** The store in use: the server's when signed in, else this browser's (the samples). */
   get store(): UdebtStore {
-    return this.user || !this.deps.anon ? this.deps.store : this.deps.anon;
+    return this.scope.store;
+  }
+
+  get trees(): TreeCache | null {
+    return this.scope.trees;
   }
 
   /** True while a visitor uses udebt without signing in. */
@@ -171,39 +188,14 @@ export class App {
     return !!this.deps.anonModel;
   }
 
-  /**
-   * The quiz client for the mode in use (mode()), or null with no model: signed in, the person's
-   * mode; not signed in, their own key when they saved one, the HintWise key on the shared
-   * allowance when that is on, else none (the questions written in advance).
-   */
+  /** The quiz client for the mode in use (scope.ts), or null with no model. */
   quiz(): QuizClient | null {
-    const m = this.mode();
-    if (this.user || !this.deps.anon) return this.deps.quiz(m);
-    return m === 'off' ? null : this.deps.quiz(m);
+    return this.scope.quiz();
   }
 
-  /**
-   * The mode quizzes run in now ('off': no model, the questions written in advance). Signed in
-   * and not chosen: the HintWise key. Not signed in: their own key if they chose it and saved
-   * one; the HintWise key (the shared allowance) if they did not choose otherwise and it is on.
-   */
+  /** The mode quizzes run in now (scope.ts). */
   mode(): LlmMode {
-    const storage = this.deps.storage;
-    if (this.user) return getMode(storage, 'gateway');
-    if (!this.deps.anon) return getMode(storage);
-    const m = getMode(storage, this.anonModel ? 'gateway' : 'off');
-    if (m === 'byok') return getByokKey(storage) ? 'byok' : 'off';
-    return m === 'gateway' && this.anonModel ? 'gateway' : 'off';
-  }
-
-  /**
-   * The signed-in person's HintWise allowance (the gateway's check mode, no model call),
-   * 'signed-out' when the gateway refused the session, or null when it does not apply (not signed
-   * in, not on the HintWise key) or could not be read: the cap still shows on the call itself then.
-   */
-  allowance(): Promise<AllowanceAnswer | null> {
-    if ((!this.user && !this.anonModel) || this.mode() !== 'gateway' || !this.deps.allowance) return Promise.resolve(null);
-    return this.deps.allowance().catch(() => null);
+    return this.scope.mode();
   }
 
   /** Signs out of this app only (scope local, as the Sign out button does), then opens sign-in. */
@@ -262,6 +254,7 @@ export class App {
   /** Draws the screen for the current address; a slower earlier draw never replaces a newer one. */
   async render(): Promise<void> {
     const seq = ++this.renderSeq;
+    const { scope } = this;
     const mine: (() => void)[] = [];
     this.building = mine;
     this.header();
@@ -282,7 +275,8 @@ export class App {
     } catch (e) {
       screen = h('section', null, h('h1', null, 'Something went wrong'), h('p', { class: 'error' }, e instanceof Error ? e.message : String(e)), h('p', null, h('a', { href: '#/' }, 'Back to the repositories')));
     }
-    if (seq !== this.renderSeq) {
+    // Drawn for a person the page no longer shows: their change has asked for a drawing of its own.
+    if (seq !== this.renderSeq || scope !== this.scope) {
       for (const fn of mine) fn();
       return;
     }
@@ -293,29 +287,11 @@ export class App {
   }
 
   /** A repository with its analysis, the person's records and scores (cached until `forget`). */
-  async repoView(id: number): Promise<RepoView | null> {
-    const hit = this.cache.get(id);
-    if (hit) return hit;
-    const store = this.store;
-    const { repos } = await store.repositories();
-    const repo = repos.find((r) => r.id === id) ?? null;
-    if (!repo) return null;
-    const [analyses, records] = await Promise.all([store.analyses(id), store.records(id)]);
-    const analysis = pickAnalysis(analyses, this.user?.id ?? null);
-    const view: RepoView = { repo, analysis, analyses, records, scores: analysis ? repoScores(analysis, records) : null };
-    this.cache.set(id, view);
-    return view;
-  }
-
-  /** Recomputes a cached repository after new records. */
-  refresh(view: RepoView, records: EvidenceRow[]): RepoView {
-    const next = { ...view, records, scores: view.analysis ? repoScores(view.analysis, records) : null };
-    this.cache.set(view.repo.id, next);
-    return next;
+  repoView(id: number): Promise<RepoView | null> {
+    return this.scope.repoView(id);
   }
 
   forget(id?: number): void {
-    if (id === undefined) this.cache.clear();
-    else this.cache.delete(id);
+    this.scope.forget(id);
   }
 }

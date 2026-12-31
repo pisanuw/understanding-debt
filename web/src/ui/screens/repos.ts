@@ -1,4 +1,5 @@
 /** The repository list: the samples and the person's own, each with their debt index. */
+import { isMoved } from '../../data/store';
 import type { Repository } from '../../core/specs';
 import { parseGitHubUrl } from '../../core/specs';
 import { repoHref, type App } from '../app';
@@ -45,7 +46,7 @@ export function fillCards(app: App, grid: HTMLElement, empty: () => HTMLElement 
     })
     .catch((e: unknown) => {
       const why = e instanceof Error ? e.message : String(e);
-      grid.replaceChildren(h('p', { class: 'error', role: 'alert' }, `The repositories could not be loaded (${why}). Try again in a moment.`), ...(tail ? [tail] : []));
+      grid.replaceChildren(h('p', { class: 'error', role: 'alert' }, isMoved(e) ? why : `The repositories could not be loaded (${why}). Try again in a moment.`), ...(tail ? [tail] : []));
     })
     .finally(() => grid.removeAttribute('aria-busy'));
 }

@@ -93,12 +93,13 @@ export function reviewTab(app: App, v: RepoView): HTMLElement {
   if (due.length) {
     const nSel = h('select', { id: 'review-n', 'aria-label': 'Items' });
     for (const k of [1, 2, 3, 5, 10]) nSel.append(h('option', { value: String(k), selected: k === SITTING }, String(k)));
-    const mode = app.mode();
+    const me = app.scope;
+    const mode = me.mode();
     const by = checkedBy(due, v.records, mode !== 'off');
     const run = (self: boolean) => {
       for (const c of cards) c.hidden = true;
-      if (self) selfCheckFlow(app, v, flow, served(v, by.self, Number(nSel.value)), 'review');
-      else askFlow(app, v, flow, served(v, by.model, Number(nSel.value)), null, 'review');
+      if (self) selfCheckFlow(app, v, flow, served(v, by.self, Number(nSel.value)), 'review', undefined, me);
+      else askFlow(app, v, flow, served(v, by.model, Number(nSel.value)), null, 'review', undefined, me);
     };
     const mixed = by.self.length > 0 && by.model.length > 0;
     const buttons: HTMLButtonElement[] = [];
