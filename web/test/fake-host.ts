@@ -47,8 +47,8 @@ export class FakeHost {
   sent: string[] = [];
   /** Who each model call was charged to; 'the shared allowance' for a visitor's. */
   charged: string[] = [];
-  /** Runs once, when the page's request of this name has been answered and before the page hears it. */
-  after: { request: string; run: () => void } | null = null;
+  /** Runs once (awaited), when the page's request of this name has been answered and before the page hears it. */
+  after: { request: string; run: () => unknown } | null = null;
   /** Auth's answer to a refresh of the stored session. */
   refresh: (() => unknown) | null = null;
   /** Refuse the next request of this name with a 401, as for a token the server no longer takes. */
@@ -151,7 +151,7 @@ export class FakeHost {
     if (this.after?.request === request) {
       const { run } = this.after;
       this.after = null;
-      run();
+      await run();
     }
     return r;
   }) as typeof fetch;

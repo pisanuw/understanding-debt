@@ -348,6 +348,36 @@ describe('the page hears of Bob while a sitting of Ann\'s is under way', () => {
     expect(host.kept(ANN)).toEqual(NONE);
   }, 30_000);
 
+  it('Ann\'s grading ends after Bob opened the same repository: his page keeps his own debt index', async () => {
+    await annsPage('#/r/1/quiz', 'Written and graded by the model');
+    await modelQuestion();
+    answerIt();
+    let answered = () => {};
+    host.after = { request: 'POST /api/grade', run: () => new Promise<void>((r) => (answered = r)) };
+    button('Check Answer and Grade').click();
+    await vi.waitFor(() => expect(host.kept(ANN).records).toHaveLength(1), SOON);
+    bobSignsIn();
+    await pageHears(BOB);
+    await shows('Pick one to read its specs');
+    window.location.hash = '#/r/1';
+    await shows('Architecture tour');
+    expect($('[data-testid=debt-index]').textContent).toBe('100.0');
+    answered();
+    await new Promise((r) => setTimeout(r, 2500)); // Ann's page would ask for her session for about two seconds
+    expect($('[data-testid=debt-index]').textContent).toBe('100.0');
+    expect(host.kept(ANN).records).toHaveLength(1);
+    expect(host.kept(BOB)).toEqual(NONE);
+  }, 30_000);
+
+  it('a screen drawn for Ann is not put up once the page is Bob\'s', async () => {
+    await annsPage('#/r/1', 'Architecture tour');
+    const drawing = app?.render();
+    if (app) app.user = sessionOf(BOB).user;
+    $('main').textContent = 'as it was';
+    await drawing;
+    expect(main()).toBe('as it was');
+  }, 30_000);
+
   it('what was read for Ann is not shown to Bob', async () => {
     await annsPage('#/', 'digitalme');
     app?.forget();
