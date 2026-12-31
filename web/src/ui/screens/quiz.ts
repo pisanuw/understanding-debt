@@ -17,13 +17,15 @@ import type { QuestionUnit } from '../../core/prompts';
 import { advancePicks, type AdvanceFile } from '../../core/advance';
 import { label, levelOf } from '../../core/ladder';
 import { parseRef, refsForUnit, type ExcerptRef } from '../../core/excerpts';
-import { SELF_CHECKED, SELF_FEEDBACK, UNKNOWN_FEEDBACK, markRevealed, mergeGrades, orientationWanted, pickUnits, revealText, revealedOn, revealedVariant, reveals, levelsFor, sittingTs, type Answered, type Graded, type Question } from '../../core/quiz';
+import { SELF_CHECKED, SELF_FEEDBACK, UNKNOWN_FEEDBACK, markRevealed, mergeGrades, orientationWanted, pickUnits, revealText, revealedOn, revealedVariant, reveals, levelsFor, sittingTs, type Answered, type EvidenceRow, type Graded, type Question } from '../../core/quiz';
 import { sittingRows, stateAt } from '../../core/review';
+import { isMoved, normalRecord } from '../../data/store';
 import { githubLink, orientationOf, orientationText, unitById, type Orientation, type SpecUnit } from '../../core/specs';
 import { ApiError, CapError, capMessage, capNotice, type Allowance } from '../../model/client';
 import { getQuizKind, setQuizKind, type QuizKind } from '../../model/prefs';
 import { repoHref, unitHref, type App, type RepoTab, type RepoView } from '../app';
 import { badge, busy, button, clear, day, extLink, fmt, h } from '../dom';
+import type { Scope } from '../scope';
 import { queue, showCount } from './review';
 
 export interface Served extends Question {
@@ -57,13 +59,19 @@ function orientationBox(o: Orientation): HTMLElement {
   return h('details', { open: true, class: 'orientation' }, h('summary', null, 'Orientation: read this first'), dl);
 }
 
+/** What was typed in a sitting so far, as text to copy: only the last answer is still in its box. */
+function typedAnswers(given: Answered[]): HTMLElement {
+  const typed = given.filter((a) => a.answer.trim());
+  return h('div', { class: 'small', 'data-testid': 'typed-answers' }, h('p', null, 'The answers you typed in this sitting:'), h('ul', { class: 'list' }, ...typed.map((a) => h('li', null, h('div', { class: 'muted' }, a.question), a.answer))));
+}
+
 /** What to say when no model is in use. */
 export function offText(app: App): string {
   return app.anonymous ? 'No model is in use: add your own Anthropic key in Settings, or sign in.' : 'Model features are off. Choose the HintWise key or your own key in Settings.';
 }
 
 /** Questions for a sitting: a stored variant where one is due (no call), the rest written in one call. */
-export async function prepare(app: App, v: RepoView, n: number, only: string | null): Promise<Served[]> {
+export async function prepare(app: App, me: Scope, v: RepoView, n: number, only: string | null): Promise<Served[]> {
   const a = v.analysis;
   if (!a || !v.scores) throw new Error('This repository has no analysis yet.');
   const units = a.specs.units;
@@ -100,13 +108,13 @@ export async function prepare(app: App, v: RepoView, n: number, only: string | n
       refs: refsForUnit(u, a.specs.walkthroughs?.[u.id]),
     });
   }
-  if (app.trees && toWrite.some((w) => !w.refs.length)) {
+  if (me.trees && toWrite.some((w) => !w.refs.length)) {
     // Units that name only directories: the top files under them at the sha (model/tree.ts).
-    const found = await app.trees.refsFor(v.repo.url, a.sha, toWrite.map((w) => ({ unit: unitById(units, w.id) as SpecUnit, walk: a.specs.walkthroughs?.[w.id] })));
+    const found = await me.trees.refsFor(v.repo.url, a.sha, toWrite.map((w) => ({ unit: unitById(units, w.id) as SpecUnit, walk: a.specs.walkthroughs?.[w.id] })));
     toWrite.forEach((w, i) => (w.refs = found[i]));
   }
   if (toWrite.length) {
-    const client = app.quiz();
+    const client = me.quiz();
     if (!client) throw new Error(offText(app));
     for (const q of await client.writeQuestions({ repo: v.repo.url, sha: a.sha, units: toWrite, per_unit: 1 })) if (!chosen.has(q.unit_id)) chosen.set(q.unit_id, q);
   }
@@ -165,9 +173,10 @@ function resultCard(v: RepoView, r: Graded, next: number, self = false): HTMLEle
 
 /**
  * Asks the questions one by one, then grades and records the sitting (`source`: a quiz or a review
- * sitting); `onDone` runs once the sitting is recorded (or nothing was answered).
+ * sitting); `onDone` runs once the sitting is recorded (or nothing was answered). `me`: the person
+ * whose sitting it is, to the end (scope.ts).
  */
-export function askFlow(app: App, view: RepoView, box: HTMLElement, questions: Served[], sessionId: number | null, source: 'quiz' | 'review' = 'quiz', onDone?: () => void): void {
+export function askFlow(app: App, view: RepoView, box: HTMLElement, questions: Served[], sessionId: number | null, source: 'quiz' | 'review' = 'quiz', onDone?: () => void, me: Scope = app.scope): void {
   let i = 0;
   const answers = new Map<string, Answered>();
   const order: string[] = [];
@@ -185,13 +194,14 @@ export function askFlow(app: App, view: RepoView, box: HTMLElement, questions: S
     }
     const typed = given.filter((a) => a.answer.trim()).length;
     const done = busy(btn, typed ? `Grading ${given.length} answer(s) in one call` : 'Recording');
-    const v = (await app.repoView(view.repo.id)) ?? view;
-    const a = v.analysis;
-    if (!a) return;
-    const before = v.scores?.index ?? 100;
-    const ts = sittingTs(v.records);
+    let graded = false;
     try {
-      const client = app.quiz();
+      const v = (await me.repoView(view.repo.id)) ?? view;
+      const a = v.analysis;
+      if (!a) return;
+      const before = v.scores?.index ?? 100;
+      const ts = sittingTs(v.records);
+      const client = me.quiz();
       let outcome: { grades: { index: number; verdict: Graded['verdict']; feedback: string }[]; recorded: unknown[] | null } = { grades: [], recorded: null };
       if (typed) {
         if (!client) throw new Error(offText(app));
@@ -203,17 +213,20 @@ export function askFlow(app: App, view: RepoView, box: HTMLElement, questions: S
           },
           { repo_id: v.repo.id, ts, source },
         );
+        graded = true;
       }
       const results = markRevealed(mergeGrades(given, outcome.grades));
-      if (outcome.recorded) await app.store.records(v.repo.id).then((all) => app.refresh(v, all));
-      else app.refresh(v, [...v.records, ...(await app.store.addRecords(sittingRows(results, v.records, { repoId: v.repo.id, sha: a.sha, ts, source })))]);
-      if (sessionId !== null) await app.store.finishSession(sessionId).catch(() => undefined);
-      const after = (await app.repoView(v.repo.id)) ?? v;
+      const kept = outcome.recorded;
+      // Recorded already: when they cannot be read back now, the rows the function answered with stand in.
+      if (kept) me.refresh(v, await me.store.records(v.repo.id).catch(() => [...v.records, ...(kept as EvidenceRow[]).map(normalRecord)]));
+      else me.refresh(v, [...v.records, ...(await me.store.addRecords(sittingRows(results, v.records, { repoId: v.repo.id, sha: a.sha, ts, source })))]);
+      if (sessionId !== null) await me.store.finishSession(sessionId).catch(() => undefined);
+      const after = (await me.repoView(v.repo.id)) ?? v;
       clear(box);
       const counts = new Map<string, number>();
       for (const r of results) counts.set(r.verdict, (counts.get(r.verdict) ?? 0) + 1);
       const index = after.scores?.index ?? before;
-      showHeader(box.ownerDocument, after);
+      if (app.scope === me) showHeader(box.ownerDocument, after);
       box.append(
         h(
           'div',
@@ -228,7 +241,11 @@ export function askFlow(app: App, view: RepoView, box: HTMLElement, questions: S
       onDone?.();
     } catch (e) {
       done();
-      box.append(h('p', { class: 'error' }, errorText(e, app.anonymous)));
+      box.append(h('p', { class: 'error' }, graded && isMoved(e) ? `Your answers were graded, but the result was not recorded. ${errorText(e)}` : errorText(e, app.anonymous)));
+      if (typed && isMoved(e)) {
+        box.querySelector('[data-testid=typed-answers]')?.remove();
+        box.append(typedAnswers(given));
+      }
     }
   }
 
@@ -311,7 +328,7 @@ const MARKS: [Graded['verdict'], string][] = [
  * mark; "I don't know" marks a known unknown at once. Recorded at the end as `self-checked`
  * (`source` advance or review), each row with its review state, with no model call.
  */
-export function selfCheckFlow(app: App, view: RepoView, box: HTMLElement, questions: Served[], source: 'advance' | 'review' = 'advance', onDone?: () => void): void {
+export function selfCheckFlow(app: App, view: RepoView, box: HTMLElement, questions: Served[], source: 'advance' | 'review' = 'advance', onDone?: () => void, me: Scope = app.scope): void {
   let i = 0;
   const results: Graded[] = [];
 
@@ -322,16 +339,16 @@ export function selfCheckFlow(app: App, view: RepoView, box: HTMLElement, questi
       return;
     }
     const done = btn ? busy(btn, 'Recording') : () => undefined;
-    const v = (await app.repoView(view.repo.id)) ?? view;
-    const a = v.analysis;
-    if (!a) return;
-    const before = v.scores?.index ?? 100;
     try {
+      const v = (await me.repoView(view.repo.id)) ?? view;
+      const a = v.analysis;
+      if (!a) return;
+      const before = v.scores?.index ?? 100;
       const rows = sittingRows(results, v.records, { repoId: v.repo.id, sha: a.sha, ts: sittingTs(v.records), source, type: SELF_CHECKED });
-      app.refresh(v, [...v.records, ...(await app.store.addRecords(rows))]);
-      const after = (await app.repoView(v.repo.id)) ?? v;
+      me.refresh(v, [...v.records, ...(await me.store.addRecords(rows))]);
+      const after = (await me.repoView(v.repo.id)) ?? v;
       const index = after.scores?.index ?? before;
-      showHeader(box.ownerDocument, after);
+      if (app.scope === me) showHeader(box.ownerDocument, after);
       const counts = new Map<string, number>();
       for (const r of results) counts.set(r.verdict, (counts.get(r.verdict) ?? 0) + 1);
       clear(box).append(
@@ -358,7 +375,8 @@ export function selfCheckFlow(app: App, view: RepoView, box: HTMLElement, questi
       void finish(null);
       return;
     }
-    const q = questions[i];
+    const at = i;
+    const q = questions[at];
     const last = i + 1 >= questions.length;
     const card = h('div', { class: 'card question self-check' });
     card.append(h('p', { class: 'small muted' }, `[${i + 1}/${questions.length}] ${q.unit_name} · ${label(levelOf(q))} · `, selfBadge()));
@@ -373,8 +391,9 @@ export function selfCheckFlow(app: App, view: RepoView, box: HTMLElement, questi
       if (code) out.append(code);
     };
     const keep = (r: Graded) => {
-      results.push(r);
-      i += 1;
+      // In its place, not added: marked again after a save that failed, it is still one answer.
+      results[at] = r;
+      i = at + 1;
       if (last) void finish(null);
       else next();
     };
@@ -467,6 +486,7 @@ function kindChoice(app: App, current: QuizKind, pick: (k: QuizKind) => void, mo
 /** The questions written in advance, self-checked: the only quiz with no model in use, or the advance kind of the choice. */
 function advanceTab(app: App, v: RepoView, file: AdvanceFile, unit: string | null, both: Both | null): HTMLElement {
   const a = v.analysis as NonNullable<RepoView['analysis']>;
+  const me = app.scope;
   const flow = h('div', { id: 'quiz-flow' });
   const asked = new Set(file.questions.map((q) => q.unit_id));
   const sel = startSelects(a.specs.units, unit, (u) => asked.has(u.id));
@@ -479,7 +499,7 @@ function advanceTab(app: App, v: RepoView, file: AdvanceFile, unit: string | nul
     'Start',
     () =>
       // The view as it is now: a sitting just recorded on this tab has moved the ladder on.
-      void app.repoView(v.repo.id).then((now) => {
+      void me.repoView(v.repo.id).then((now) => {
         const cur = now ?? v;
         const { picks, skipped } = advancePicks(file, a.specs.units, cur.scores?.scores ?? [], cur.records, Number(sel.n.value), sel.u.value || null);
         if (!picks.length) {
@@ -489,7 +509,7 @@ function advanceTab(app: App, v: RepoView, file: AdvanceFile, unit: string | nul
         }
         const served: Served[] = picks.map((p, k) => ({ ...p.question, id: `a${k}`, unit_name: p.unit.name, orientation: orientationWanted(cur.records.filter((r) => r.unit_id === p.unit.id), p.level) ? (p.question.orientation ?? orientationOf(p.unit)) : null }));
         both?.lock(true);
-        selfCheckFlow(app, cur, flow, served, 'advance', () => both?.lock(false));
+        selfCheckFlow(app, cur, flow, served, 'advance', () => both?.lock(false), me);
       }),
     'primary',
   );
@@ -524,7 +544,8 @@ function advanceTab(app: App, v: RepoView, file: AdvanceFile, unit: string | nul
 /** The quiz the model writes and grades (or, with no model in use and nothing written in advance, how to get one). */
 function modelTab(app: App, v: RepoView, unit: string | null, both: Both | null, blocked = false): HTMLElement {
   const a = v.analysis as NonNullable<RepoView['analysis']>;
-  const mode = app.mode();
+  const me = app.scope;
+  const mode = me.mode();
   const flow = h('div', { id: 'quiz-flow' });
   const sel = startSelects(a.specs.units, unit);
   const note =
@@ -538,13 +559,13 @@ function modelTab(app: App, v: RepoView, unit: string | null, both: Both | null,
     both?.lock(true);
     let cur = v;
     // The view as it is now: a sitting just recorded on this tab has moved the ladder on.
-    void app
+    void me
       .repoView(v.repo.id)
-      .then((now) => prepare(app, (cur = now ?? v), Number(sel.n.value), sel.u.value || null))
+      .then((now) => prepare(app, me, (cur = now ?? v), Number(sel.n.value), sel.u.value || null))
       .then(async (qs) => {
         done();
-        const id = await app.store.startSession(v.repo.id, a.sha, qs.map((q) => ({ unit_id: q.unit_id, level: q.level, question: q.question }))).catch(() => null);
-        askFlow(app, cur, flow, qs, id, 'quiz', () => both?.lock(false));
+        const id = await me.store.startSession(v.repo.id, a.sha, qs.map((q) => ({ unit_id: q.unit_id, level: q.level, question: q.question }))).catch(() => null);
+        askFlow(app, cur, flow, qs, id, 'quiz', () => both?.lock(false), me);
       })
       .catch((e: unknown) => {
         done();
@@ -579,7 +600,7 @@ function modelTab(app: App, v: RepoView, unit: string | null, both: Both | null,
  */
 export async function quizTab(app: App, v: RepoView): Promise<HTMLElement> {
   if (!v.analysis) return h('p', null, 'This repository has no analysis yet.');
-  const [got, allowance] = await Promise.all([app.advanceFor(v), app.allowance()]);
+  const [got, allowance] = await Promise.all([app.advanceFor(v), app.scope.allowance()]);
   const file = got?.questions.length ? got : null;
   const unit = app.quizUnit;
   app.quizUnit = null;

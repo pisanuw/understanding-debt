@@ -7,17 +7,17 @@
  * /__udebt/fixture.json (and its samples' advance quizzes at /__udebt/quizzes.json), the fake
  * sign-in, and the functions with their fakes.
  */
-import { CODE_MESSAGES, currentToken, normalizeSignInCode, type AuthClient, type SignInOptions, type UrlWindow } from '../lib/auth';
+import { CODE_MESSAGES, normalizeSignInCode, type AuthClient, type SignInOptions, type UrlWindow } from '../lib/auth';
 import { getMode, type LlmMode } from '../model/prefs';
-import { getSupabase, hasSupabase } from '../lib/supabase';
+import { getSupabase, hasSupabase, supabaseEnv, type SupabaseEnv } from '../lib/supabase';
 import { AdvanceQuizzes, FixtureSamples, LocalStore, StaticSamples, type SampleSource } from '../data/local';
 import { MemoryStore } from '../data/memory';
 import type { Fixture } from '../data/store';
-import { SupabaseStore, type TableClient } from '../data/supabase-store';
+import { personStore, personTokens } from '../data/person';
 import { FakeAuth } from '../fake/auth';
 import { allowanceVia, GatewayClient, quizClient, treeVia, type ClientDeps } from '../model/client';
 import { HttpWorkerClient, workerUrl } from '../model/worker';
-import { App, type AppDeps } from './app';
+import { App, type AppDeps, type PersonDeps } from './app';
 import { holdSignInLink } from './link';
 
 function safeStorage(kind: 'localStorage' | 'sessionStorage'): Storage | undefined {
@@ -86,26 +86,35 @@ export function previewDeps(fixture: Fixture, opts: { doFetch?: typeof fetch; se
   };
 }
 
-export function liveDeps(): AppDeps {
-  const client = getSupabase();
-  const getToken = () => currentToken(client);
-  const refreshToken = async (): Promise<string | null> => {
-    const { data, error } = await client.auth.refreshSession();
-    return error ? null : (data.session?.access_token ?? null);
-  };
-  const anonModel = import.meta.env.VITE_UDEBT_ANON_MODEL === '1';
-  const clientDeps: ClientDeps = { getToken, refreshToken, anonModel };
-  const base = workerUrl();
+/**
+ * The live site's calls for one person: every one carries that person's session or is not sent
+ * (data/person.ts). A visitor's (null) carry none, whoever has signed in in another tab since: their
+ * model calls stay on the shared allowance, and their store is `anon`, in this browser.
+ */
+function livePerson(userId: string | null, client: AuthClient, anonModel: boolean): PersonDeps {
+  const clientDeps: ClientDeps = userId === null ? { getToken: async () => null, anonModel } : { ...personTokens(userId, client), anonModel };
   const gateway = new GatewayClient(clientDeps);
   return {
-    store: new SupabaseStore(client as unknown as TableClient),
-    auth: client,
-    signIn: liveSignIn(client),
-    getToken,
+    // No session is ever a visitor's (''), so nothing leaves the page through this store.
+    store: personStore(userId ?? '', client, supabaseEnv() as SupabaseEnv),
+    getToken: clientDeps.getToken,
     quiz: (mode?: LlmMode) => quizClient(clientDeps, mode ?? getMode()),
     allowance: allowanceVia(clientDeps),
     excerpt: (repo, sha, ref) => gateway.excerpt(repo, sha, ref),
     tree: treeVia(clientDeps),
+  };
+}
+
+export function liveDeps(): AppDeps {
+  const client = getSupabase();
+  const anonModel = import.meta.env.VITE_UDEBT_ANON_MODEL === '1';
+  const forPerson = (userId: string | null) => livePerson(userId, client, anonModel);
+  const base = workerUrl();
+  return {
+    ...forPerson(null),
+    forPerson,
+    auth: client,
+    signIn: liveSignIn(client),
     worker: base ? new HttpWorkerClient(base) : null,
     preview: false,
     anonModel,

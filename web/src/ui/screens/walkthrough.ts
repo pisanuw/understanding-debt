@@ -36,7 +36,7 @@ export function walkthroughCard(app: App, v: RepoView, u: SpecUnit): HTMLElement
     if (st.lines?.length) {
       slot.replaceChildren(codeBlock({ path: st.file, start: st.start_line, end: st.start_line + st.lines.length - 1, lines: st.lines, cut: 0 }));
     } else {
-      void app.deps
+      void app.scope.calls
         .excerpt(v.repo.url, a.sha, { path: st.file, start: st.start_line, end: st.end_line })
         .then((x) => slot.replaceChildren(codeBlock(x)))
         .catch((e: unknown) => slot.replaceChildren(h('p', { class: 'error small' }, e instanceof Error ? e.message : String(e))));

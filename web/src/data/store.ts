@@ -6,6 +6,18 @@
 import type { EvidenceRow } from '../core/quiz';
 import type { Analysis, Repository } from '../core/specs';
 
+/**
+ * Why a call was not sent (data/person.ts): this tab's session is not, or no longer, the session of
+ * the person the call is for. It is true of the one request it is about. It does not say to reload:
+ * the page would then be the other person's, and what the first person typed would be gone. The top
+ * of this page may still name the first person, so it sends the reader to a new tab to look.
+ */
+export const SESSION_MOVED =
+  'This browser could not confirm the sign-in for this account, so the request was not sent. Someone else may have signed in here. Copy any answer you have not saved, then open udebt in a new tab to see which account is signed in before you try again.';
+
+/** Whether an error is that refusal; supabase-js puts the error's name before its words. */
+export const isMoved = (e: unknown): boolean => String((e as { message?: unknown } | null)?.message ?? '').endsWith(SESSION_MOVED);
+
 export interface Job {
   id: number;
   url: string;

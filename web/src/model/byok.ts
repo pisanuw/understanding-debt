@@ -19,7 +19,12 @@ export class ByokClient implements QuizClient {
     const viaProxy = excerptVia(this.deps);
     return {
       excerpt: (g: { url: string }, sha: string, ref: ExcerptRef) => viaProxy(g.url, sha, ref).catch(() => null),
-      ask: async (body: ModelRequest): Promise<ModelMessage> => (await llmAsk(body as unknown as AskRequest, { ...this.deps.askDeps, mode: 'byok' })) as unknown as ModelMessage,
+      ask: async (body: ModelRequest): Promise<ModelMessage> => {
+        // The call carries no HintWise token, but its sitting is one person's: when the session is no
+        // longer theirs this fails (data/person.ts), before a call is paid for that could not be kept.
+        await this.deps.getToken();
+        return (await llmAsk(body as unknown as AskRequest, { ...this.deps.askDeps, mode: 'byok' })) as unknown as ModelMessage;
+      },
     };
   }
 

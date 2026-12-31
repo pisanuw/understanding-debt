@@ -8,8 +8,9 @@
  * session, never in storage: each directory is asked at most once, and every directory a sitting
  * needs goes in one request. A failed request (GitHub's refusal, a network error) is not asked
  * again for FAIL_MS; until then the unit's question is written without code, with the prompt's
- * note, as before.
+ * note, as before. One that was never sent (data/store.ts, SESSION_MOVED) is asked again the next time.
  */
+import { isMoved } from '../data/store';
 import { dirPaths, refsForUnit, topRefs, type ExcerptRef } from '../core/excerpts';
 import { pickAcross } from '../core/topfiles';
 import type { SpecUnit, Walkthrough } from '../core/specs';
@@ -53,13 +54,17 @@ export class TreeCache {
     for (let i = 0; i < want.length; i += DIRS_PER_REQUEST) {
       const chunk = want.slice(i, i + DIRS_PER_REQUEST);
       this.requests += 1;
-      const answer = this.fetchTree(repoUrl, sha, chunk).catch(() => null);
+      let wait = FAIL_MS;
+      const answer = this.fetchTree(repoUrl, sha, chunk).catch((e: unknown) => {
+        if (isMoved(e)) wait = 0;
+        return null;
+      });
       for (const d of chunk) {
         this.known.set(
           key(d),
           answer.then((a) => {
             if (!a) {
-              this.retryAt.set(key(d), now + FAIL_MS);
+              this.retryAt.set(key(d), now + wait);
               return null;
             }
             return (a.dirs?.[d]?.files ?? []).map((f) => f.path).filter((p) => typeof p === 'string');

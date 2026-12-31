@@ -1,12 +1,13 @@
 /**
  * The live store: the app_udebt schema through supabase-js with the signed-in person's
- * session. Row level security does the scoping: repositories and analyses are shared
+ * session. The client must be the person's own (data/person.ts), not the page's shared one: the
+ * database acts for whoever's token a request carries. Row level security does the scoping: repositories and analyses are shared
  * (public repositories only), my_repositories, records, quiz_sessions and jobs are the
  * person's own, and the database fills user_id from auth.uid().
  */
 import type { EvidenceRow } from '../core/quiz';
 import type { Analysis, Repository } from '../core/specs';
-import { normalRecord, type Job, type SessionQuestion, type UdebtStore } from './store';
+import { SESSION_MOVED, isMoved, normalRecord, type Job, type SessionQuestion, type UdebtStore } from './store';
 
 interface Result<T> {
   data: T | null;
@@ -30,7 +31,7 @@ export interface TableClient {
 }
 
 function check<T>(table: string, r: Result<unknown>): T {
-  if (r.error) throw new Error(`${table}: ${r.error.message}`);
+  if (r.error) throw new Error(isMoved(r.error) ? SESSION_MOVED : `${table}: ${r.error.message}`);
   return r.data as T;
 }
 
@@ -57,7 +58,7 @@ export class SupabaseStore implements UdebtStore {
 
   async addMine(repoId: number): Promise<void> {
     const r = await this.client.from('my_repositories').insert({ repo_id: repoId });
-    if (r.error && !/duplicate key/i.test(r.error.message)) throw new Error(`my_repositories: ${r.error.message}`);
+    if (r.error && !/duplicate key/i.test(r.error.message)) check('my_repositories', r);
   }
 
   async removeMine(repoId: number): Promise<void> {
